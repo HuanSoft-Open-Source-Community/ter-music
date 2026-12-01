@@ -111,7 +111,7 @@ make -j"$(nproc)"
 sudo make install   # optional
 ```
 
-The binary is `build/ter-music` (or `./ter-music` from the build directory). Locally built packages: one DEB (Debian 10–13 / Ubuntu 20.04–26.04), four RPMs (EL7–10), one AppImage (glibc 2.28) and one AUR package; UAB/layer are not published with this release (deferred until the upstream ll-box fix is released); DEB/RPM source and debug packages are optional. See [BUILD_GUIDE.md](BUILD_GUIDE.md).
+The binary is `build/ter-music` (or `./ter-music` from the build directory). Locally built packages: one DEB (Debian 10–13 / Ubuntu 20.04–26.04), four RPMs (EL7–10), one AppImage (glibc 2.28) and one AUR package; UAB/layer are not published with this release (deferred until the upstream ll-box fix is released); DEB/RPM source and debug packages are optional. See [BUILD_GUIDE.md](BUILD_GUIDE.md). With `--with-source`, the RPM source package is a single EL-neutral `build/rpm/source/*.src.rpm` (rebuildable on EL7–10); it does not embed the ONNX model — each rebuild downloads, verifies and injects it at build time, whereas the binary RPMs still bundle the verified model. Verified end to end in EL7/8/9/10 containers (VERSION=26.4.1.0): a single neutral src.rpm with no `.elN` in its name and no `.onnx` inside (`rpm2cpio | cpio -t`), rebuilt without `--define _version` in all four containers (all exit 0, Release `1.el7`/`1.el8`/`1.el9`/`1.el10`), with a rebuilt model of 29,704,436 bytes / SHA-256 `e02220e8…94aadc`. Koji/Copr-style builders may reject the neutral src.rpm because they compare the SRPM Release with the rebuilt NVR — an external-system limitation not tested in this round.
 
 When `-DCMAKE_INSTALL_PREFIX` is not given, the default prefix is the Linyaps layout `/opt/apps/cn.org.huansoft.ter-music/files`, so `sudo make install` installs the application under `/opt` (an explicit prefix, such as `/usr`, is respected). The release packages all use that layout; the deb, rpm, AUR and AppImage packages add only symbolic links under `/usr` (Linyaps installs inside its container). See [BUILD_GUIDE.md](BUILD_GUIDE.md).
 
@@ -363,6 +363,8 @@ Select or edit layouts in `F2` → Appearance → UI Layout. Files:
 24 theme palettes and a custom color slot color the sidebar, highlight and border; each pane can also carry its own foreground/background. The full schema is in [UI_LAYOUTS_en_US.md](UI_LAYOUTS_en_US.md).
 
 The layout editor enforces a non-destructive minimum readable size while editing: every ratio change, split, pane-type change and swap is checked against the current terminal's actual cell grid (about 12×3 cells; 12×2 for lyrics, 8×2 for spectrum, 8×3 for vinyl) and snaps to the nearest readable ratio (or keeps the current layout when none exists) with a notice. This guard only affects the editor — layouts saved with smaller panes still load and render unchanged.
+
+The runtime also adapts to a terminal too small for the selected layout: when a visible pane would fall below its minimum readable size, the main area temporarily becomes `info` + `controls` stacked (or `controls` alone when even that does not fit), with the hint bar always kept. The selected layout and `layouts.json` are never modified, and the original layout returns automatically once the terminal grows. See [UI_LAYOUTS_en_US.md](UI_LAYOUTS_en_US.md#compact-fallback-on-very-small-terminals).
 
 ### Info pane
 

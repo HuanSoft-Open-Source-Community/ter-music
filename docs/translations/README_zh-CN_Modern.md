@@ -111,7 +111,7 @@ make -j"$(nproc)"
 sudo make install   # 可选
 ```
 
-可执行文件为 `build/ter-music`（在构建目录内为 `./ter-music`）。本地产物：1 个 DEB（Debian 10–13 / Ubuntu 20.04–26.04）、4 个 RPM（EL7–10）、1 个 AppImage（glibc 2.28）与 1 个 AUR 包；UAB/layer 本次不发布（等上游 ll-box 修复释出后再发）；DEB/RPM 的源码包与调试包为可选项。见 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。
+可执行文件为 `build/ter-music`（在构建目录内为 `./ter-music`）。本地产物：1 个 DEB（Debian 10–13 / Ubuntu 20.04–26.04）、4 个 RPM（EL7–10）、1 个 AppImage（glibc 2.28）与 1 个 AUR 包；UAB/layer 本次不发布（等上游 ll-box 修复释出后再发）；DEB/RPM 的源码包与调试包为可选项。见 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。传入 `--with-source` 时，RPM 源码包为单份 EL 中立 `build/rpm/source/*.src.rpm`（可在 EL7–10 上分别重建），不含 ONNX 模型——每次重建在构建期下载、校验并注入；二进制 RPM 仍内置已校验的模型。已在 EL7/8/9/10 容器端到端实证（VERSION=26.4.1.0）：中立 src.rpm 仅一份、文件名无 `.elN`，`rpm2cpio | cpio -t` 确认其内无 `.onnx`；全程不传 `--define _version` 直接在四容器 `rpmbuild --rebuild` 均 exit 0，主包 Release 实测为 `1.el7`/`1.el8`/`1.el9`/`1.el10`，重建模型 29,704,436 字节 / SHA-256 `e02220e8…94aadc`。Koji/Copr 类构建系统会比对 SRPM Release 与重建 NVR，可能拒绝中立 src.rpm（外部系统限制，本轮未实测）。
 
 未显式传入 `-DCMAKE_INSTALL_PREFIX` 时，默认前缀是 Linyaps 布局 `/opt/apps/cn.org.huansoft.ter-music/files`，因此 `sudo make install` 会把程序装到 `/opt` 下（显式传入的前缀，例如 `/usr`，会被尊重）。发布包全部采用该布局；deb、rpm、AUR 与 AppImage 包只在 `/usr` 下添加符号链接（Linyaps 装在容器内）。见 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。
 
@@ -363,6 +363,8 @@ ter-music -o webdav://host/music/
 24 套调色板加 1 个自定义颜色槽位负责侧边栏、高亮和边框；每个窗格也可单独设置前景/背景色。完整格式见 [UI_LAYOUTS_en_US.md](../UI_LAYOUTS_en_US.md)。
 
 布局编辑器在编辑期执行非破坏性的最小可读尺寸护栏：每次比例调整、分栏、更换窗格类型与交换都会按当前终端的实际单元格检查（一般窗格约 12×3；歌词 12×2、频谱 8×2、黑胶 8×3），低于下限的改动会吸附到最近的可读比例（无合法值时保持当前布局）并提示。该限制只作用于编辑器——已保存的更小布局仍照旧加载与渲染。
+
+运行时也会适配放不下所选布局的终端：任一可见窗格低于最小可读尺寸时，主区域临时改为 `info` + `controls` 上下分（仍放不下时只留 `controls`），底部提示条始终保留。所选布局与 `layouts.json` 均不改动，终端放大后自动恢复原布局。详见 [UI_LAYOUTS_en_US.md](../UI_LAYOUTS_en_US.md#compact-fallback-on-very-small-terminals)。
 
 ### info 窗格
 

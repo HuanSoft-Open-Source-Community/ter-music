@@ -87,6 +87,20 @@ int ui_layout_lyrics_pane_suppressed(void);
 int ui_layout_lyrics_pane_applied(void);
 
 /**
+ * @brief 最近一次 create_layout() 实际采用的布局精简档位。
+ *
+ * 终端过小、原布局挤不出可读窗格时，create_layout() 会临时改用精简规格
+ * （见 ui/layout_spec.h 的 LayoutCompactTier）：先 info+controls 上下分，
+ * 还不够就 controls 独占主区域。这只影响运行时的几何，g_current、布局
+ * 目录与用户布局文件都不变；终端放大后下一次重建自动恢复。
+ * 只读；在设置/帮助等非主视图或布局编辑器打开时，它的值停留在"最近
+ * 一次主视图重建"的结果，不会随这些视图的尺寸变化而更新。
+ * @return LAYOUT_COMPACT_NONE / LAYOUT_COMPACT_INFO_CONTROLS /
+ *         LAYOUT_COMPACT_CONTROLS_ONLY。
+ */
+LayoutCompactTier ui_layout_compact_tier(void);
+
+/**
  * @brief 修改当前布局某窗格的前景/背景色并落盘（设置页窗格色行用）。
  *
  * 提交语义为"先写文件，成功才改内存"，失败时界面与布局都保持原样：

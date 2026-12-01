@@ -313,6 +313,48 @@ int layout_spec_validate(const LayoutSpec *spec, char *err, size_t err_size);
  */
 int layout_spec_build_fallback(LayoutSpec *out);
 
+/* ── 终端过小时的布局精简回退（仅渲染期，绝不改写布局数据）─────────────
+ * 选中布局在当前终端里已经挤不出可读窗格时不拒绝布局，而是按两档临时
+ * 精简：先只留 info + controls（上下分），仍放不下就只留 controls。
+ * 这份精简规格只存在于 create_layout() 的栈上，不写 g_current、不写
+ * ui-layout/layouts.json；终端放大后下一次重建自动回到原布局。 */
+typedef enum {
+    LAYOUT_COMPACT_NONE = 0,        /* 不裁剪：原布局在当前离线下可读 */
+    LAYOUT_COMPACT_INFO_CONTROLS,   /* 信息区在上、控制区在下，占满主区域 */
+    LAYOUT_COMPACT_CONTROLS_ONLY    /* 控制区独占主区域 */
+} LayoutCompactTier;
+
+/** @brief 档位的稳定短名（日志与单测用）。 */
+const char *layout_compact_tier_name(LayoutCompactTier tier);
+
+/**
+ * @brief 本帧是否允许做精简判定。
+ *
+ * 只在主视图、且未打开布局编辑器时判定：设置/帮助/历史等视图与编辑器
+ * 自己画在 stdscr 上，不依赖主区域窗格；回到主视图时 exit_current_view()
+ * 会再调 create_layout() 重算。纯判定，便于单测。
+ * @param view_is_main 1 = 当前是主视图
+ * @param editor_active 1 = 布局编辑器已打开
+ * @return 1 允许判定；0 跳过（保持原布局）。
+ */
+int layout_compact_decision_allowed(int view_is_main, int editor_active);
+
+/**
+ * @brief 用 base 的窗格配色在 out 里构造一份精简布局（纯内存，不落盘）。
+ *
+ * - LAYOUT_COMPACT_INFO_CONTROLS：主区域上下分，info 在上、controls 在下，
+ *   COL 比例 500（各占一半高度、占满全宽）；
+ * - LAYOUT_COMPACT_CONTROLS_ONLY：controls 独占主区域。
+ *
+ * 底部菜单提示条由几何层固定排除，两档都不会盖到它。base 里 info/controls
+ * 的前景/背景/边框色会被沿用；其余窗格不进入精简布局。id/name 沿用 base，
+ * 只为了方便日志与窗格标题，这份规格永远不会被序列化。
+ *
+ * @return 0 成功；-1 参数非法或 tier 为 NONE/未知（NONE 不需要构造）。
+ */
+int layout_compact_build(LayoutSpec *out, const LayoutSpec *base,
+                         LayoutCompactTier tier);
+
 const LayoutSpec *layout_catalog_find(const LayoutCatalog *catalog, const char *id);
 
 /**

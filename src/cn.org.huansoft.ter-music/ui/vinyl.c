@@ -680,6 +680,10 @@ void render_vinyl_disc(WINDOW *win, int show_messages, int body_attr,
 
 void render_vinyl_pane(void)
 {
+    /* 与歌词窗格共用同一条弹层门控：弹层展开期间冻结，关闭后补渲染。 */
+    if (ui_overlay_refresh_deferred()) {
+        return;
+    }
     if (!win_vinyl || g_current_view != VIEW_MAIN) {
         return;
     }

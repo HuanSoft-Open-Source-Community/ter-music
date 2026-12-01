@@ -491,6 +491,9 @@ static void create_popup_window(PopupState *popup)
     WINDOW *w = newwin(popup->height, popup->width, popup->start_row, popup->start_col);
     if (!w) return;
     popup->popup_win = (void *)w;
+    /* 弹层是独立窗口，盖在歌词/黑胶/频谱之上：展开期间冻结这些窗格的
+     * 节拍刷新，避免它们把弹层像素擦掉（后端照常推进，关闭时补渲染）。 */
+    ui_overlay_refresh_begin();
     /* 下拉式弹层：纵向滑入；tier=OFF/无位移时窗口留在最终位置。 */
     (void)ui_menu_anim_begin_enter(w, UI_MENU_ANIM_VERTICAL,
                                    popup->start_row, popup->start_col);
@@ -775,7 +778,7 @@ static void render_controls_popup(void)
 }
 
 /* ============================================================
- * Popup dismiss — force full refresh of all UI elements
+ * Popup dismiss — 关闭弹层并按 z 序恢复被覆盖的界面
  * ============================================================ */
 
 static void popup_dismiss(void)
@@ -783,29 +786,40 @@ static void popup_dismiss(void)
     if (!g_popup.active) return;
 
     WINDOW *popup_win = (WINDOW *)g_popup.popup_win;
+    int animated = 0;
     if (popup_win) {
         /* 先复制 ghost 再销毁原窗口；ghost 自己向上滑出并消失。 */
-        (void)ui_menu_anim_begin_exit(popup_win, UI_MENU_ANIM_VERTICAL, 0);
+        animated = ui_menu_anim_begin_exit(popup_win, UI_MENU_ANIM_VERTICAL, 0);
     }
     destroy_popup_window(&g_popup);
     g_popup.active = 0;
 
-    /* Step 1 — overwrite popup content in curscr's gap areas (areas
-     * between sub-windows) by copying stdscr's clean background to
-     * curscr.  wrefresh(popup_win) called wnoutrefresh(popup_win)
-     * which wrote into curscr; the gap rows are never covered by the
-     * sub-window wnoutrefresh calls below, so we must scrub them here
-     * before doupdate() sees them. */
-    redrawwin(stdscr);
-    wnoutrefresh(stdscr);
+    /* 解除“弹层期间冻结”：先结束冻结状态，补渲染放在下面各窗格重绘之后，
+     * 保证合成读到的是关闭时刻的最新歌词/黑胶/频谱，而不是先合成旧帧。 */
+    ui_overlay_refresh_end();
 
-    /* Step 2 — force full re-render of playlist and controls so
-     * their sub-window content overwrites the remaining areas. */
-    if (win_playlist) redrawwin(win_playlist);
-    if (win_controls) redrawwin(win_controls);
+    /* 弹层里的选项可能刚改过控制区显示（音量/倍速/循环等），先把窗格
+     * 内容重新渲染回各自的窗口缓冲。 */
     render_playlist_content();
     render_controls();
     render_menu_hint_bar();
+    /* 冻结期间跳过的高亮/动画推进只补“当前快照”一次，不补播历史帧。 */
+    (void)ui_overlay_refresh_flush();
+
+    /* 不能只重绘列表/控制区：弹层矩形还压着 info/spectrum/lyrics/vinyl、
+     * 底部提示条以及右侧右键菜单层，漏掉哪个哪个就停着旧像素。这里按
+     * 统一合成路径整帧恢复，新增窗格只需改合成列表，不会再漏。
+     *
+     * full/reduced 档：begin_exit() 已生成退场 ghost，由后续
+     * ui_menu_anim_frame() 的局部合成补画被覆盖区域（ghost 是最高层），
+     * 这里不额外整帧合成，避免同一拍两次 doupdate。
+     * off 档（或起终点相同没有动画）：没有 ghost 替我们补帧，必须立刻
+     * 整帧恢复并刷出，不能等下一次偶发重绘——否则被弹层盖住的窗格会
+     * 长时间空白。 */
+    if (!animated) {
+        ui_frame_compose_forced();
+        (void)ui_frame_flush();
+    }
 }
 
 /* 焦点从控制区切到列表时的弹层关闭：与 Esc 同一条消失动画路径。
@@ -821,6 +835,10 @@ void controls_reset_popup(void)
     ui_menu_anim_cancel_window((WINDOW *)g_popup.popup_win);
     destroy_popup_window(&g_popup);
     g_popup.active = 0;
+    /* 布局重建会换掉窗格窗口：解除冻结，并清掉“待刷新”标志（此刻窗口可能
+     * 已销毁，补渲染会安全地空跑），避免把弹层关闭状态泄漏到下一次重建。 */
+    ui_overlay_refresh_end();
+    (void)ui_overlay_refresh_flush();
 }
 
 /* 流光彩蛋整屏合成用：弹层当前是否可见，以及它的窗口。 */
