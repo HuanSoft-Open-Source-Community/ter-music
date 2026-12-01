@@ -1066,6 +1066,76 @@ int layout_spec_build_fallback(LayoutSpec *out)
 }
 
 /* ============================================================
+ * 终端过小时的布局精简回退（仅内存，不落盘）
+ * ============================================================ */
+
+const char *layout_compact_tier_name(LayoutCompactTier tier)
+{
+    switch (tier) {
+        case LAYOUT_COMPACT_NONE:          return "none";
+        case LAYOUT_COMPACT_INFO_CONTROLS: return "info+controls";
+        case LAYOUT_COMPACT_CONTROLS_ONLY: return "controls-only";
+        default:                           return "unknown";
+    }
+}
+
+int layout_compact_decision_allowed(int view_is_main, int editor_active)
+{
+    return view_is_main && !editor_active;
+}
+
+int layout_compact_build(LayoutSpec *out, const LayoutSpec *base,
+                         LayoutCompactTier tier)
+{
+    if (!out || tier == LAYOUT_COMPACT_NONE) {
+        return -1;
+    }
+    if (tier != LAYOUT_COMPACT_INFO_CONTROLS &&
+        tier != LAYOUT_COMPACT_CONTROLS_ONLY) {
+        return -1;
+    }
+
+    layout_spec_init(out);
+
+    /* 颜色沿用 base：精简只是换几何，窗格该有的前景/背景/边框色不变。
+     * base 为 NULL 时退回 layout_spec_init() 的“跟随主题”默认值。 */
+    const LayoutPaneSpec *info_colors =
+        base ? &base->panes[LAYOUT_PANE_INFO] : NULL;
+    const LayoutPaneSpec *controls_colors =
+        base ? &base->panes[LAYOUT_PANE_CONTROLS] : NULL;
+
+    int root = -1;
+    if (tier == LAYOUT_COMPACT_INFO_CONTROLS) {
+        int info = make_leaf(out, LAYOUT_PANE_INFO, info_colors);
+        int controls = make_leaf(out, LAYOUT_PANE_CONTROLS, controls_colors);
+        if (info < 0 || controls < 0) {
+            return -1;
+        }
+        root = make_split(out, LAYOUT_SPLIT_COL, 500, info, controls);
+        if (root < 0) {
+            return -1;
+        }
+    } else {
+        int controls = make_leaf(out, LAYOUT_PANE_CONTROLS, controls_colors);
+        if (controls < 0) {
+            return -1;
+        }
+        root = controls;
+    }
+    out->root = root;
+
+    /* 身份沿用原布局：日志与窗格标题读起来仍是“用户选的那套布局”，
+     * 但这份规格只存在于 create_layout() 的栈上，绝不序列化/落盘。 */
+    if (base) {
+        snprintf(out->id, sizeof(out->id), "%s", base->id);
+        snprintf(out->name, sizeof(out->name), "%s", base->name);
+        snprintf(out->name_key, sizeof(out->name_key), "%s", base->name_key);
+    }
+    out->normalized = 0;
+    return 0;
+}
+
+/* ============================================================
  * v1 自由矩形 -> 分栏树导入
  * ============================================================ */
 

@@ -79,6 +79,11 @@ int ui_refresh_window(WINDOW *win);
 /* 把当前可见模型按 z 序合成进 ncurses 虚拟屏（stdscr→窗格→弹层→菜单→ghost）。
  * 流光激活时同时把当前相位的前景色合成进各窗格；不刷终端（由 ui_frame_flush 刷）。 */
 void ui_frame_compose(void);
+/* 一次性整帧恢复：先把参与合成的所有窗口整窗标脏，再按同一 z 序压入虚拟屏
+ * （stdscr→窗格→弹层→右键菜单各层→ghost），不刷终端（由 ui_frame_flush 刷）。
+ * 用于没有退场 ghost 补帧的关闭路径（如 TER_MUSIC_MENU_ANIM=off 时关闭控制区
+ * 弹层），保证被弹层/菜单覆盖的窗格内容立即重画，不依赖后续偶发重绘。 */
+void ui_frame_compose_forced(void);
 /* 把虚拟屏差量刷到终端；无待刷内容时为无副作用的 OK。 */
 int ui_frame_flush(void);
 /* 彩蛋色对的背景：终端支持默认色时返回 -1（透明），否则返回黑(0)。 */
@@ -91,6 +96,17 @@ void update_progress_bar(void);
 void update_controls_status(const char *msg);
 void request_ui_refresh(int dirty_mask);
 void process_pending_ui_refresh(void);
+/* ── 弹层覆盖期间的刷新门控（实现与完整说明见 ui/ui.c）──────────────
+ * 控制区下拉菜单（g_popup）展开时冻结歌词/黑胶/频谱窗格的前端重绘：
+ * 后端（播放器、歌词高亮、进度）照常推进，前端只记“待刷新”，弹层关闭时
+ * 用关闭时刻的最新快照补渲染一次。与 update_progress_bar() 的弹层抑制一致。 */
+void ui_overlay_refresh_begin(void);
+void ui_overlay_refresh_end(void);
+int ui_overlay_refresh_active(void);
+/* 冻结中返回 1 并记一笔待刷新（渲染入口据此直接返回）；未冻结返回 0。 */
+int ui_overlay_refresh_deferred(void);
+/* 补渲染待刷新内容；没有待刷新内容返回 0，否则返回 1。 */
+int ui_overlay_refresh_flush(void);
 /* reap_finished_playback_thread() / process_pending_playback_action() 属音频层，
  * 声明已移至 audio/audio.h */
 /* 可视化采样属音频层，声明已移至 audio/visualizer.h */

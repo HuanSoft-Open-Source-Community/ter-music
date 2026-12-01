@@ -284,6 +284,11 @@ static void sanitize_ascii_lyric(char *dest, size_t dest_size, const char *src) 
 
 
 void render_lyrics(void) {
+    /* 弹层展开期间冻结歌词前端重绘（见 ui/ui.h 的门控说明）：
+     * 高亮推进/进度仍由后端继续，这里只记待刷新，避免把弹层像素擦掉。 */
+    if (ui_overlay_refresh_deferred()) {
+        return;
+    }
     if (!win_lyrics) {
         log_debug("lyrics",
                   "render_lyrics: lyrics pane window is not built "

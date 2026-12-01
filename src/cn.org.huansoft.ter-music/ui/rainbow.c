@@ -400,11 +400,15 @@ void ui_refresh_end_soft(void)
     g_soft_refresh = 0;
 }
 
-static void frame_compose_range(int offset, int paint, int band_y0, int band_y1)
+static void frame_compose_range(int offset, int paint, int band_y0, int band_y1,
+                                int force_touch)
 {
 
     if (paint) {
         rainbow_paint_window_range(stdscr, offset, band_y0, band_y1);
+    }
+    if (force_touch) {
+        touchwin(stdscr);
     }
     (void)wnoutrefresh(stdscr);
 
@@ -421,6 +425,9 @@ static void frame_compose_range(int offset, int paint, int band_y0, int band_y1)
         /* stdscr 是底层，窗格覆盖其上；顺序与建窗/渲染的 z 序一致。 */
         for (int i = 0; i < 6; i++) {
             if (panes[i]) {
+                if (force_touch) {
+                    touchwin(panes[i]);
+                }
                 (void)wnoutrefresh(panes[i]);
             }
         }
@@ -431,6 +438,9 @@ static void frame_compose_range(int offset, int paint, int band_y0, int band_y1)
             if (paint) {
                 rainbow_paint_window_range(popup, offset, band_y0, band_y1);
             }
+            if (force_touch) {
+                touchwin(popup);
+            }
             (void)wnoutrefresh(popup);
         }
     } else if (g_current_view == VIEW_SETTINGS) {
@@ -440,6 +450,9 @@ static void frame_compose_range(int offset, int paint, int band_y0, int band_y1)
             if (paint) {
                 rainbow_paint_window_range(sel, offset, band_y0, band_y1);
             }
+            if (force_touch) {
+                touchwin(sel);
+            }
             (void)wnoutrefresh(sel);
         }
         /* 布局编辑器的模态菜单同样是独立窗口，动画帧里也要逐帧重染。 */
@@ -447,6 +460,9 @@ static void frame_compose_range(int offset, int paint, int band_y0, int band_y1)
         if (editor_menu) {
             if (paint) {
                 rainbow_paint_window_range(editor_menu, offset, band_y0, band_y1);
+            }
+            if (force_touch) {
+                touchwin(editor_menu);
             }
             (void)wnoutrefresh(editor_menu);
         }
@@ -459,6 +475,9 @@ static void frame_compose_range(int offset, int paint, int band_y0, int band_y1)
         if (menu) {
             if (paint) {
                 rainbow_paint_window_range(menu, offset, band_y0, band_y1);
+            }
+            if (force_touch) {
+                touchwin(menu);
             }
             (void)wnoutrefresh(menu);
         }
@@ -473,6 +492,9 @@ static void frame_compose_range(int offset, int paint, int band_y0, int band_y1)
             if (paint) {
                 rainbow_paint_window_range(ghost, offset, band_y0, band_y1);
             }
+            if (force_touch) {
+                touchwin(ghost);
+            }
             (void)wnoutrefresh(ghost);
         }
     }
@@ -482,13 +504,23 @@ static void frame_compose_range(int offset, int paint, int band_y0, int band_y1)
 
 void ui_frame_compose(void)
 {
-    frame_compose_range(rainbow_offset_now(), rainbow_wants_paint(), 0, 1 << 30);
+    frame_compose_range(rainbow_offset_now(), rainbow_wants_paint(), 0, 1 << 30, 0);
 }
 
 /* R3：只重染 [y0,y1) 行窗口带，其余行保持上一次扫描的颜色。 */
 static void ui_frame_compose_band(int offset, int y0, int y1)
 {
-    frame_compose_range(offset, 1, y0, y1);
+    frame_compose_range(offset, 1, y0, y1, 0);
+}
+
+void ui_frame_compose_forced(void)
+{
+    /* 一次性整帧恢复：先把参与合成的每个窗口整窗标脏，再按与普通合成
+     * 完全相同的 z 序压入虚拟屏（stdscr→窗格→弹层→右键菜单各层→ghost）。
+     * 用于 OFF 档弹层/菜单关闭等没有退场 ghost 补帧的路径：被覆盖窗格
+     * 必须立刻重画，不能等下一次偶发重绘。窗口列表就是 frame_compose_range
+     * 里那一份，新增窗格不会在这里漏掉。 */
+    frame_compose_range(rainbow_offset_now(), rainbow_wants_paint(), 0, 1 << 30, 1);
 }
 
 int ui_frame_flush(void)

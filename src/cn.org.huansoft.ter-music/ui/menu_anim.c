@@ -365,7 +365,16 @@ static void push_plain(WINDOW *win)
 }
 
 /* 只把 win 与 dirty 相交的行标脏后压入虚拟屏。菜单/ghost 移动时
- * 未相交的窗格完全跳过，避免整屏 touchwin 与终端 scroll 优化。 */
+ * 未相交的窗格完全跳过，避免整屏 touchwin 与终端 scroll 优化。
+ *
+ * 注意这里只能按行过滤，不能要求列（水平方向）也相交：
+ * compose_frame_rect() 先 push_rect(stdscr, dirty) 把 dirty 行整行压入
+ * 虚拟屏，而 stdscr 的行是满宽的，同一行上所有窗格的像素都会被一起
+ * 擦成空白；随后每个窗格必须按行把自己的整行像素画回去，才能覆盖
+ * dirty 列之外被 stdscr 擦掉的部分。若像旧实现那样再要求与 dirty 的
+ * 列区间相交，同一行但不同列的窗格就会被漏掉，表现为弹层/右键菜单
+ * 所在行的其他窗格内容整段空白（本缺陷的根因）。
+ * touchline() 仍然只标脏相交行，未涉及的行不产生额外终端写入。 */
 static void push_rect(WINDOW *win, const UIRect *dirty)
 {
     if (!win || !dirty || dirty->rows <= 0 || dirty->cols <= 0) {
@@ -381,16 +390,13 @@ static void push_rect(WINDOW *win, const UIRect *dirty)
     if (height <= 0 || width <= 0) {
         return;
     }
+    (void)begin_x;   /* 行级恢复与窗口的水平位置无关，列方向不做过滤 */
 
     const int top = (dirty->top > begin_y) ? dirty->top : begin_y;
     const int bottom = (dirty->top + dirty->rows < begin_y + height)
                            ? dirty->top + dirty->rows
                            : begin_y + height;
-    const int left = (dirty->left > begin_x) ? dirty->left : begin_x;
-    const int right = (dirty->left + dirty->cols < begin_x + width)
-                          ? dirty->left + dirty->cols
-                          : begin_x + width;
-    if (bottom <= top || right <= left) {
+    if (bottom <= top) {
         return;
     }
 

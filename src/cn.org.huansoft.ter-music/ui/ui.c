@@ -218,6 +218,61 @@ void process_pending_ui_refresh(void)
 }
 
 /* ============================================================
+ * 弹层覆盖期间的刷新门控
+ * ============================================================ */
+
+/* 控制区下拉菜单（g_popup）是盖在窗格之上的独立 WINDOW。它展开期间，
+ * 歌词/黑胶/频谱的节拍刷新若照常 wrefresh，就会把弹层像素擦掉；而弹层只是
+ * 临时 UI，让被它遮住的窗格反复重画也不划算。这里的做法是“冻结 + 补渲染”：
+ *   - 冻结期间后端（播放器、歌词高亮、进度）照常推进，前端渲染入口只记一笔
+ *     待刷新标志，不碰终端；
+ *   - 弹层关闭时用关闭时刻的最新快照补渲染一次，再走既有的整帧合成。
+ * 与 update_progress_bar() 里“弹出菜单时仅保留逻辑计算”的既有语义一致。
+ * 只影响主视图的歌词/黑胶/频谱窗格；右键菜单与退场 ghost 仍走既有 reassert。 */
+static int g_overlay_refresh_frozen;
+static int g_overlay_refresh_pending;
+
+void ui_overlay_refresh_begin(void)
+{
+    g_overlay_refresh_frozen = 1;
+}
+
+void ui_overlay_refresh_end(void)
+{
+    g_overlay_refresh_frozen = 0;
+}
+
+int ui_overlay_refresh_active(void)
+{
+    return g_overlay_refresh_frozen;
+}
+
+int ui_overlay_refresh_deferred(void)
+{
+    if (!g_overlay_refresh_frozen) {
+        return 0;
+    }
+    g_overlay_refresh_pending = 1;
+    return 1;
+}
+
+int ui_overlay_refresh_flush(void)
+{
+    if (!g_overlay_refresh_pending) {
+        return 0;
+    }
+    g_overlay_refresh_pending = 0;
+    if (g_current_view != VIEW_MAIN) {
+        return 0;
+    }
+    /* 只画“关闭时刻”的当前状态，不补播冻结期间的历史帧。 */
+    render_lyrics();
+    render_vinyl_pane();
+    render_spectrum_pane();
+    return 1;
+}
+
+/* ============================================================
  * ncurses initialization
  * ============================================================ */
 
@@ -1360,9 +1415,14 @@ void run_event_loop(void)
         controls_status_tick();
 
         /* 频谱独立窗格按自己的 40ms 节拍刷新；无歌词黑胶动画 100ms。
-         * 二者都不再触发整块歌词/列表重绘。 */
+         * 二者都不再触发整块歌词/列表重绘。弹层展开期间频谱同样冻结
+         * （它可能与弹层相交），只记待刷新，关闭时补画。 */
         ui_refresh_begin_soft();
-        spectrum_tick();
+        if (ui_overlay_refresh_active()) {
+            (void)ui_overlay_refresh_deferred();
+        } else {
+            spectrum_tick();
+        }
         vinyl_tick();
         lyrics_animation_tick();
         ui_refresh_end_soft();

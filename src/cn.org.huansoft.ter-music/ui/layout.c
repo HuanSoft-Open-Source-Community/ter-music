@@ -25,6 +25,7 @@
 #include "ui/context_menu.h"
 #include "ui/menus.h"
 #include "ui/menu_anim.h"
+#include "ui/layout_editor.h"
 #include "ui/ui.h"
 
 #include <ncursesw/ncurses.h>
@@ -53,6 +54,11 @@ static int g_last_adjusted = 0;
  * 边沿检测曾经把"上次算出的期望值"当成已生效值，启动自动播放时唯一的翻转
  * 被首帧种子分支吃掉，歌词格因此再也不出现（2026-11-04 根因）。 */
 static int g_applied_lyrics_pane = -1;
+
+/* 最近一次 create_layout() 实际采用的精简档位（LayoutCompactTier）。
+ * 与 g_applied_lyrics_pane 一样只记录"这一帧的几何事实"，用于边沿日志与
+ * ui_layout_compact_tier() 查询；它从不影响 g_current 或布局文件。 */
+static int g_applied_compact = LAYOUT_COMPACT_NONE;
 
 static int g_body_pair[LAYOUT_PANE_COUNT];
 static int g_border_pair[LAYOUT_PANE_COUNT];
@@ -1123,6 +1129,43 @@ int ui_layout_lyrics_pane_applied(void)
     return g_applied_lyrics_pane;
 }
 
+LayoutCompactTier ui_layout_compact_tier(void)
+{
+    return (LayoutCompactTier)g_applied_compact;
+}
+
+/* 精简档位只有在主区域窗格真正建好之后才算“生效”：边沿日志与 getter 都描述
+ * 当前屏幕上的实际几何，所以窗口创建失败、几何无效或退到全屏 playlist
+ * rescue 时一律落回 NONE，避免日志/查询把被救回的界面误报成精简档。
+ * reason 只用于 cleared 日志排障。 */
+static void commit_compact_tier(LayoutCompactTier tier,
+                                const LayoutCompactTrigger *trigger,
+                                int rows, int cols, const char *reason)
+{
+    if (tier == g_applied_compact) {
+        return;
+    }
+    if (tier == LAYOUT_COMPACT_NONE) {
+        if (reason) {
+            log_debug("layout",
+                      "compact fallback cleared: layout '%s' %dx%d reason=%s",
+                      g_current_id, rows, cols, reason);
+        } else {
+            log_debug("layout", "compact fallback cleared: layout '%s' %dx%d",
+                      g_current_id, rows, cols);
+        }
+    } else {
+        log_debug("layout",
+                  "compact fallback active: layout '%s' %dx%d tier=%s "
+                  "trigger=%s %dx%d need=%dx%d",
+                  g_current_id, rows, cols, layout_compact_tier_name(tier),
+                  layout_pane_id_name(trigger->kind),
+                  trigger->w, trigger->h,
+                  trigger->need_cols, trigger->need_rows);
+    }
+    g_applied_compact = tier;
+}
+
 void create_layout(void)
 {
     /* 布局重建会换掉窗格矩形与行号，旧菜单的锚点/行上下文立即失效。
@@ -1167,11 +1210,47 @@ void create_layout(void)
             log_warn("layout",
                      "Layout '%s' failed validation (%s); using classic fallback",
                      g_current_id, layout_err[0] ? layout_err : "resolve failed");
+            effective = fallback;
         } else {
             log_error("layout", "No usable layout; cannot create main area");
             refresh();
             render_menu_hint_bar();
             return;
+        }
+    }
+
+    /* 终端过小时的布局精简（见 ui/layout_spec.h 的 LayoutCompactTier）：
+     * 判定以“本帧已经生效的规格”为基准（歌词让位之后、兜底替换之后），
+     * 命中就换一份只存在于本函数栈上的精简规格。g_current、g_current_id、
+     * 布局目录与 layouts.json 一律不动；终端放大后，下一次 create_layout()
+     * 重新判定即可恢复原布局（resize 去抖 40ms 会自动触发这次重建）。
+     * 设置/帮助/历史等视图与布局编辑器自己画在 stdscr 上，不依赖主区域
+     * 窗格，因此这些情况下跳过判定；回到主视图时 exit_current_view()
+     * 会再调本函数重算。 */
+    LayoutCompactTier compact = LAYOUT_COMPACT_NONE;
+    LayoutCompactTrigger compact_trigger;
+    const char *compact_reason = NULL;   /* 未能落到精简档/主区域时的原因 */
+    memset(&compact_trigger, 0, sizeof(compact_trigger));
+    if (layout_compact_decision_allowed(g_current_view == VIEW_MAIN,
+                                        layout_editor_active())) {
+        compact = layout_compact_select(&effective, rows, cols, &compact_trigger);
+        if (compact != LAYOUT_COMPACT_NONE) {
+            LayoutSpec compact_spec;
+            LayoutResolved compact_resolved;
+            if (layout_compact_build(&compact_spec, &effective, compact) == 0 &&
+                layout_spec_resolve(&compact_spec, &compact_resolved) == 0 &&
+                layout_spec_validate(&compact_spec, layout_err,
+                                     sizeof(layout_err)) == 0) {
+                effective = compact_spec;
+                resolved = compact_resolved;
+            } else {
+                log_warn("layout",
+                         "compact fallback build failed for layout '%s'; "
+                         "keeping original layout",
+                         g_current_id);
+                compact = LAYOUT_COMPACT_NONE;
+                compact_reason = "build-failed";
+            }
         }
     }
 
@@ -1183,20 +1262,33 @@ void create_layout(void)
     ui_layout_apply_colors();
 
     if (!geometry.valid) {
+        /* 主区域被终端尺寸吃光：没有可画的窗格，也谈不上精简档生效。 */
+        commit_compact_tier(LAYOUT_COMPACT_NONE, NULL, rows, cols,
+                            "no-main-area");
         refresh();
         render_menu_hint_bar();
         return;
     }
 
-    if (create_windows(&geometry) != 0) {
+    if (create_windows(&geometry) == 0) {
+        /* 主区域窗格建好了，本帧的精简档位此刻才算真正生效。 */
+        commit_compact_tier(compact, &compact_trigger, rows, cols,
+                            compact == LAYOUT_COMPACT_NONE ? compact_reason
+                                                           : NULL);
+    } else {
         destroy_main_windows();
         layout_geometry_rescue(rows, cols, &geometry);
         if (create_windows(&geometry) != 0) {
             destroy_main_windows();
+            commit_compact_tier(LAYOUT_COMPACT_NONE, NULL, rows, cols,
+                                "rescue-failed");
             refresh();
             render_menu_hint_bar();
             return;
         }
+        /* 救回的是全屏 playlist，不是精简档：getter/日志必须与屏幕一致。 */
+        commit_compact_tier(LAYOUT_COMPACT_NONE, NULL, rows, cols,
+                            "playlist-rescue");
         log_warn("layout", "Fell back to full-screen playlist rescue layout");
     }
 

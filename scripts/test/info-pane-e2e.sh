@@ -8,9 +8,16 @@
 #   T3 全量：5 行元数据 + 4 行音频；
 #   T4 封面双开关：两者都开 => cover_requested=1；任一关 => 0；
 #   T5 窄而高 + 开封面：auto 隐藏封面、长文本省略为 …、文字行不被压没；
-#   T6 宽而矮：块内多列流动，5+4 行全部可见（cols=3/2）；
+#   T6 宽而矮(200x14)：触发 compact 回退（info+controls 上下分区），info 铺满整宽；
+#   T6b 宽而矮(200x22)：不触发 compact，classic 几何下元数据 2 子列、音频 1 子列
+#       （classic info 内容区仅 4 行，音频块 4 行正好占满一列，这是可读下限的
+#       预期结果，不代表音频多列能力失效）；
+#   T6c 自定义 pw 布局(200x20)：不触发 compact，info 满宽且内容区 3 行，
+#       元数据与音频各 2 子列（cols=2/2），补回原 T6 的音频多列覆盖；
 #   T7 info_cover_priority 三态：auto/text-first 隐藏封面，cover-first 保留封面并裁文字；
-#   T8 高度不足：按优先级裁剪（状态>标题>艺术家>模式>专辑；采样率>位深>比特率>编码）。
+#   T8 高度不足(100x20)：触发 compact 回退，5+4 行全部可见；
+#   T8b 高度不足(100x21)：不触发 compact，按优先级裁剪（状态>标题>艺术家>模式>专辑；
+#       采样率>位深>比特率>编码）。
 #
 # 判定依据：
 #   · 画面事实：lifecycle-driver.py 把 pty 原始字节写入 out 文件，vt_grid.py
@@ -224,6 +231,77 @@ last_info_log() {
     grep -h "\[info_bar\]" "$TER_MUSIC_LOG_DIR"/"$1"/*.log 2>/dev/null | tail -1
 }
 
+last_compact_log() {   # $1=用例名：最近一条 compact 回退日志（含档位与触发窗格）
+    grep -h "compact fallback active" "$TER_MUSIC_LOG_DIR"/"$1"/*.log 2>/dev/null | tail -1
+}
+
+no_compact_log() {     # $1=用例名：该用例全程未触发 compact 回退
+    ! grep -q "compact fallback active" "$TER_MUSIC_LOG_DIR"/"$1"/*.log 2>/dev/null
+}
+
+# 断言信息窗格在屏幕网格上的边框几何（事实来自 pty 画面，不是日志自述）：
+#   $1=标签 $2=画面文件 $3=顶边行 $4=底边行 $5=左列 $6=右列 $7=1 表示占满终端宽度
+#   [$8=相邻窗格位置] below（默认，info 下方是控件区顶边）/ above（info 下方
+#      没有控件区时，改查 info 上方是上一窗格的底边，且首行是它的顶边，
+#      用来验证上下堆叠布局里 info 确实是最后一格）
+# 最后一行必须仍有底部提示条（compact 不得吞掉 hint bar）。
+check_info_geometry() {
+    python3 - "$VT" "$2" "$CASE_COLS" "$CASE_ROWS" "$3" "$4" "$5" "$6" "${7:-0}" "$1" "${8:-below}" <<'PY'
+import importlib.util
+import sys
+
+vt_path, path, cols, rows, top, bottom, left, right, full, label, neighbor = sys.argv[1:12]
+cols, rows = int(cols), int(rows)
+top, bottom, left, right = map(int, (top, bottom, left, right))
+full = int(full)
+
+spec = importlib.util.spec_from_file_location("vt_grid", vt_path)
+vt = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(vt)
+screen = vt.Screen(rows, cols)
+with open(path, "rb") as handle:
+    screen.feed(handle.read())
+grid = screen.grid
+
+
+def cell(r, c):
+    ch = grid[r][c]
+    return " " if ch is None else ch
+
+
+problems = []
+for (r, c), want in (((top, left), "╭"), ((top, right), "╮"),
+                     ((bottom, left), "╰"), ((bottom, right), "╯")):
+    got = cell(r, c)
+    if got != want:
+        problems.append("(%d,%d) 期望 %r 实际 %r" % (r, c, want, got))
+if neighbor == "below":
+    if cell(bottom + 1, left) != "╭":
+        problems.append("信息窗格下方（第 %d 行）不是控件区顶边" % (bottom + 1))
+elif neighbor == "above":
+    # 上下堆叠布局：info 之上应是上一窗格的底边，且上一窗格顶边落在首行，
+    # 这样同时证明上一窗格的高度 = top 行（例如 T6c 的 playlist 14 行）。
+    if cell(top - 1, left) != "╰":
+        problems.append("信息窗格上方（第 %d 行）不是上一窗格底边" % (top - 1))
+    if cell(0, left) != "╭" or cell(0, right) != "╮":
+        problems.append("首行不是上一窗格顶边（(0,%d)/(0,%d)）" % (left, right))
+else:
+    problems.append("未知相邻窗格位置：%r" % neighbor)
+if full:
+    if right != cols - 1:
+        problems.append("信息窗格应占满宽度（右边界 %d，实际 %d）" % (cols - 1, right))
+else:
+    if right >= cols - 1:
+        problems.append("信息窗格不应占满宽度（右边界 %d）" % right)
+hint = "".join(ch for ch in grid[rows - 1] if ch is not None)
+if "f1:" not in hint:
+    problems.append("底部提示条缺失：%r" % hint.rstrip())
+if problems:
+    sys.stderr.write("%s 几何不符：" % label + "；".join(problems) + "\n")
+    sys.exit(1)
+PY
+}
+
 # ── T1：state+title only ──────────────────────────────────────────
 info "T1 info_fields=17（state+title）"
 write_config 17 0 0
@@ -328,21 +406,112 @@ else
     bad "窄而高仍画了音频标签"
 fi
 
-# ── T6：宽而矮 → 块内多列流动，5+4 行全可见 ──────────────────────
-info "T6 宽而矮：块内多列流动，5+4 行全部可见"
+# ── T6：宽而矮 → compact 回退 + 块内多列流动 ─────────────────────
+# 200x14 主区域只剩 13 行，classic 几何下 info 只有 136x4（内容区 2 行），
+# 低于可读下限 12x3，所以按规格触发 compact：info/controls 改为上下各半、
+# 占满整宽。info 变高变宽后元数据铺 2 子列、音频 1 子列。
+info "T6 宽而矮(200x14)：触发 compact 回退，info 铺满整宽（元数据 2 列/音频 1 列）"
 write_config 2047 1 1 0
 run_case t6 200 14 1 "$SHORT_COVER_MUSIC" >/dev/null
 T6="$WORK_DIR/out-t6"
 line="$(last_info_log t6)"
-case "$line" in
-    *"metadata=5/5"*"audio=4/4"*"stacked=0"*"cols=3/2"*)
-        ok "宽而矮：元数据 5 行铺 3 子列、音频 4 行铺 2 子列（cols=3/2）" ;;
-    *) bad "宽而矮布局不符：${line:-<none>}" ;;
+compact="$(last_compact_log t6)"
+case "$compact" in
+    *"14x200"*"tier=info+controls"*"trigger=info"*)
+        ok "200x14：info 仅 136x4 不可读，compact 档位 info+controls" ;;
+    *) bad "compact 判定不符：${compact:-<none>}" ;;
 esac
-if has_text '专辑：' "$T6" && has_text '编码：' "$T6"; then
-    ok "多列流动后低优先级字段（专辑/编码）仍可见"
+case "$line" in
+    *"metadata=5/5"*"audio=4/4"*"stacked=0"*"cols=2/1"*)
+        ok "compact 下元数据 5 行铺 2 子列、音频 4 行铺 1 子列（cols=2/1）" ;;
+    *) bad "compact 下多列流动不符：${line:-<none>}" ;;
+esac
+# compact 档位 info+controls：info 占满 200 列、位于 0–5 行，控件区紧接第 6 行。
+if check_info_geometry t6 "$T6" 0 5 0 199 1; then
+    ok "compact 几何：信息窗格铺满整宽（0–5 行），控件区紧随其下"
 else
-    bad "多列流动后仍缺字段"
+    bad "compact 几何不符（信息窗格未铺满整宽/未与控件区相邻）"
+fi
+if has_text '专辑：' "$T6" && has_text '编码：' "$T6"; then
+    ok "compact 多列流动后低优先级字段（专辑/编码）仍可见"
+else
+    bad "compact 多列流动后仍缺字段"
+fi
+
+# ── T6b：宽而矮但高度够 → 不触发 compact，classic 几何下的块内列数 ─
+# 200x22 主区域 21 行，classic 下 info 为 136x6（内容区 4 行）已可读，不应回退。
+# 元数据 5 行铺 2 子列（3+2 行）；音频 4 行在 4 行内容区里只能铺 1 子列——
+# audio=1 是内容区高度的预期结果（可读下限），不是音频多列能力失效；音频多列
+# 覆盖由 T6c 的 200x20 pw 布局（info 内容区 3 行但满宽 200 列）恢复为 cols=2/2。
+info "T6b 宽而矮(200x22)：不触发 compact，classic 几何（元数据 2 列/音频 1 列）"
+write_config 2047 1 1 0
+run_case t6b 200 22 1 "$SHORT_COVER_MUSIC" >/dev/null
+T6B="$WORK_DIR/out-t6b"
+line="$(last_info_log t6b)"
+if no_compact_log t6b; then
+    ok "200x22：所有 visible 窗格均达可读下限，未触发 compact 回退"
+else
+    bad "200x22 不应触发 compact，实际：$(last_compact_log t6b)"
+fi
+case "$line" in
+    *"metadata=5/5"*"audio=4/4"*"cover_requested=1"*"stacked=0"*"cols=2/1"*)
+        ok "classic 几何下元数据 5 行铺 2 子列、音频 4 行铺 1 子列（cols=2/1），封面仍请求" ;;
+    *) bad "classic 几何列数不符：${line:-<none>}" ;;
+esac
+# classic 左侧栏宽 680‰ = 136 列：info 位于 10–15 行，且不应占满整宽。
+if check_info_geometry t6b "$T6B" 10 15 0 135 0; then
+    ok "classic 几何：信息窗格宽 136 列（10–15 行），控件区紧随其下"
+else
+    bad "classic 几何不符（信息窗格宽度/位置异常）"
+fi
+if has_text '专辑：' "$T6B" && has_text '编码：' "$T6B"; then
+    ok "classic 几何下低优先级字段（专辑/编码）仍可见"
+else
+    bad "classic 几何下仍缺字段"
+fi
+
+# ── T6c：自定义上下堆叠布局 → 不触发 compact，恢复音频多列覆盖 ─────
+# 原 T6 在 200x14 的 cols=3/2 已被 compact 规格取代：compact 下 info 内容区
+# 只有 4 行，音频 4 行只能铺 1 子列，音频多列能力就失去了覆盖。这里通过
+# TER_MUSIC_LAYOUTS 注入上下堆叠布局 pw（playlist 上 750‰、info 下 250‰）：
+# 200x20 时 playlist 14 行、info 5 行（内容 3 行），两者都高于可读下限，不触发
+# compact；info 满宽 200 列，元数据 5 行铺 2 子列、音频 4 行铺 2 子列，恢复
+# cols=2/2 的音频多列覆盖，且不依赖 compact 或测试专用开关。
+info "T6c 自定义 pw 布局(200x20)：不触发 compact，音频块恢复 2 子列"
+PW_LAYOUTS="$WORK_DIR/layouts-pw.json"
+cat > "$PW_LAYOUTS" <<'JSON'
+{"version":2,"default":"pw","layouts":[{"id":"pw","name":"PW","tree":{"split":"col","ratio":750,"children":[{"pane":"playlist"},{"pane":"info"}]}}]}
+JSON
+write_config 2047 1 1 0
+TER_MUSIC_LAYOUTS="$PW_LAYOUTS" run_case t6c 200 20 1 "$SHORT_COVER_MUSIC" >/dev/null
+T6C="$WORK_DIR/out-t6c"
+line="$(last_info_log t6c)"
+if no_compact_log t6c; then
+    ok "200x20 pw 布局：14 行 playlist + 5 行 info 均达可读下限，未触发 compact"
+else
+    bad "200x20 pw 布局不应触发 compact，实际：$(last_compact_log t6c)"
+fi
+if grep -hq "Selected layout 'pw'" "$TER_MUSIC_LOG_DIR"/t6c/*.log 2>/dev/null; then
+    ok "自定义布局生效：启动时选中 TER_MUSIC_LAYOUTS 提供的 pw"
+else
+    bad "未选中自定义布局 pw（TER_MUSIC_LAYOUTS 未生效？）"
+fi
+case "$line" in
+    *"metadata=5/5"*"audio=4/4"*"cover_requested=1"*"stacked=0"*"cols=2/2"*)
+        ok "pw 布局下元数据与音频各铺 2 子列（cols=2/2），封面仍请求" ;;
+    *) bad "pw 布局列数不符（期望 cols=2/2）：${line:-<none>}" ;;
+esac
+# info 是上下堆叠布局的最后一格：位于 14–18 行、占满 200 列、上方紧接
+# playlist 的底边（第 13 行）、首行是 playlist 顶边（即 playlist 共 14 行）。
+if check_info_geometry t6c "$T6C" 14 18 0 199 1 above; then
+    ok "pw 几何：playlist 14 行在上、info 5 行占满整宽，底部提示条保留"
+else
+    bad "pw 几何不符（playlist/info 行数或宽度异常）"
+fi
+if has_text '专辑：' "$T6C" && has_text '编码：' "$T6C"; then
+    ok "pw 布局下低优先级字段（专辑/编码）仍可见"
+else
+    bad "pw 布局下仍缺字段"
 fi
 
 # ── T7：info_cover_priority 三态 ─────────────────────────────────
@@ -378,29 +547,82 @@ else
     bad "cover-first 下裁剪的可见行不符"
 fi
 
-# ── T8：高度不足按优先级裁剪 ─────────────────────────────────────
-info "T8 高度不足：按优先级裁剪（状态>标题>艺术家>模式>专辑）"
+# ── T8：高度不足 → compact 回退（100x20） ───────────────────────
+# 100x20 主区域 19 行：classic 下 info 为 68x5（内容区 3 行）已可读，
+# 但频谱窗格只有 32x3，低于 8x2 内容区加边框后的 10x4 窗格下限，所以触发
+# compact：info 变成整宽 100x9（内容区 7 行），5+4 行不再需要按优先级裁剪。
+info "T8 高度不足(100x20)：触发 compact 回退，5+4 行全部可见"
 write_config 2047 0 0 0
 run_case t8 100 20 0 >/dev/null
 T8="$WORK_DIR/out-t8"
 line="$(last_info_log t8)"
+compact="$(last_compact_log t8)"
+case "$compact" in
+    *"20x100"*"tier=info+controls"*"trigger=spectrum"*)
+        ok "100x20：频谱窗格 32x3 不可读，compact 档位 info+controls" ;;
+    *) bad "compact 判定不符：${compact:-<none>}" ;;
+esac
+case "$line" in
+    *"metadata=5/5"*"audio=4/4"*"stacked=0"*"cols=1/1"*)
+        ok "compact 下信息窗格变高：元数据 5/5、音频 4/4 全部可见" ;;
+    *) bad "compact 下行数不符：${line:-<none>}" ;;
+esac
+# compact 档位 info+controls：info 占满 100 列、位于 0–8 行，控件区紧接第 9 行。
+if check_info_geometry t8 "$T8" 0 8 0 99 1; then
+    ok "compact 几何：信息窗格铺满整宽（0–8 行），控件区紧随其下"
+else
+    bad "compact 几何不符（信息窗格未铺满整宽/未与控件区相邻）"
+fi
+if has_text '状态：' "$T8" && has_text '标题：' "$T8" && has_text '艺术家：' "$T8" &&
+   has_text '模式：' "$T8" && has_text '专辑：' "$T8"; then
+    ok "compact 下整块元数据（状态/标题/艺术家/模式/专辑）都可见"
+else
+    bad "compact 下元数据缺失"
+fi
+if has_text '采样率：' "$T8" && has_text '位深：' "$T8" && has_text '比特率：' "$T8" &&
+   has_text '编码：' "$T8"; then
+    ok "compact 下整块音频（采样率/位深/比特率/编码）都可见"
+else
+    bad "compact 下音频块缺失"
+fi
+
+# ── T8b：高度不足但全部可读 → 不触发 compact，按优先级裁剪 ───────
+# 100x21 主区域 20 行：classic 下 info 68x5、频谱 32x4 都达可读下限，不应回退；
+# 用于保留原 T8 的“按优先级裁剪”覆盖（旧实现会先丢专辑/艺术家，必须仍先裁
+# 模式/专辑与编码）。
+info "T8b 高度不足(100x21)：不触发 compact，按优先级裁剪"
+write_config 2047 0 0 0
+run_case t8b 100 21 0 >/dev/null
+T8B="$WORK_DIR/out-t8b"
+line="$(last_info_log t8b)"
+if no_compact_log t8b; then
+    ok "100x21：所有 visible 窗格均达可读下限，未触发 compact 回退"
+else
+    bad "100x21 不应触发 compact，实际：$(last_compact_log t8b)"
+fi
 case "$line" in
     *"metadata=3/5"*"audio=3/4"*)
-        ok "100x20 高度不足：保留元数据 3/5、音频 3/4 行" ;;
+        ok "100x21 高度不足：保留元数据 3/5、音频 3/4 行" ;;
     *) bad "高度裁剪行数不符：${line:-<none>}" ;;
 esac
-if has_text '状态：' "$T8" && has_text '标题：' "$T8" && has_text '艺术家：' "$T8"; then
+# classic 左侧栏宽 680‰ = 68 列：info 位于 10–14 行，且不应占满整宽。
+if check_info_geometry t8b "$T8B" 10 14 0 67 0; then
+    ok "classic 几何：信息窗格宽 68 列（10–14 行），控件区紧随其下"
+else
+    bad "classic 几何不符（信息窗格宽度/位置异常）"
+fi
+if has_text '状态：' "$T8B" && has_text '标题：' "$T8B" && has_text '艺术家：' "$T8B"; then
     ok "高优先级元数据（状态/标题/艺术家）保留"
 else
     bad "高优先级元数据缺失"
 fi
-if missing_text '模式：' "$T8" && missing_text '专辑：' "$T8"; then
+if missing_text '模式：' "$T8B" && missing_text '专辑：' "$T8B"; then
     ok "低优先级元数据（模式/专辑）先被裁掉（旧实现会先丢专辑/艺术家）"
 else
     bad "低优先级元数据没有被优先裁掉"
 fi
-if has_text '采样率：' "$T8" && has_text '位深：' "$T8" && has_text '比特率：' "$T8" &&
-   missing_text '编码：' "$T8"; then
+if has_text '采样率：' "$T8B" && has_text '位深：' "$T8B" && has_text '比特率：' "$T8B" &&
+   missing_text '编码：' "$T8B"; then
     ok "音频块按 采样率>位深>比特率>编码 裁剪"
 else
     bad "音频块裁剪顺序不符"

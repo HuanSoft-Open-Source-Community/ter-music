@@ -111,7 +111,7 @@ make -j"$(nproc)"
 sudo make install   # 可择
 ```
 
-可执行在`build/ter-music`（于营构之舍则`./ter-music`）。本地产物：DEB一（Debian 10–13 / Ubuntu 20.04–26.04）、RPM四（EL7–10）、AppImage一（glibc 2.28）、AUR一；Linyaps之UAB與layer本次不發（俟上游 ll-box 之修釋出而後發）；DEB/RPM之源码包与调试包为可择。见 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。
+可执行在`build/ter-music`（于营构之舍则`./ter-music`）。本地产物：DEB一（Debian 10–13 / Ubuntu 20.04–26.04）、RPM四（EL7–10）、AppImage一（glibc 2.28）、AUR一；Linyaps之UAB與layer本次不發（俟上游 ll-box 之修釋出而後發）；DEB/RPM之源码包与调试包为可择。见 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。與 `--with-source` 時，RPM 之源包惟一份 EL 中立 `build/rpm/source/*.src.rpm`（可於 EL7–10 分重建），不含 ONNX 之型——每重建於營構之際下載、校驗而注入之；二進制 RPM 仍內置已校之型。今已於 EL7/8/9/10 四容器實測之（VERSION=26.4.1.0）：中立源包惟一份，名無 `.elN`，以 `rpm2cpio | cpio -t` 驗其中無 `.onnx`；不傳 `--define _version`，逕於四容器 `rpmbuild --rebuild`，皆 exit 0，主包 Release 實測為 `1.el7`/`1.el8`/`1.el9`/`1.el10`，重建之型 29,704,436 字節、SHA-256 `e02220e8…94aadc`。Koji/Copr 之屬校 SRPM 之 Release 與重建之 NVR，或拒中立源包，此外部系統之限也，本輪未實測。
 
 未顯傳 `-DCMAKE_INSTALL_PREFIX` 者，默之前綴為玲瓏之局 `/opt/apps/cn.org.huansoft.ter-music/files`，故 `sudo make install` 置於 `/opt` 之下（顯傳之前綴，如 `/usr`，則尊之）。發布之包皆用此局；deb、rpm、AUR 與 AppImage 惟於 `/usr` 之下置符鏈（Linyaps 裝於其容器之內）。見 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。
 
@@ -363,6 +363,8 @@ ter-music -o webdav://host/music/
 二十四套调色之谱加一自定槽位，主侧栏、高亮、边框；每格亦可别立前景/背景。全式见 [UI_LAYOUTS_en_US.md](../UI_LAYOUTS_en_US.md)。
 
 局度之編者，於編輯之時行非破壞之最小可讀度：每調比例、分欄、易格之型與相易，皆按今端闈之實 cells 校之（常格約 12×3；歌辭 12×2、頻譜 8×2、黑膠 8×3），下於此者吸附於最近可讀之比例（無合法者則守其舊）而示之。此限惟在編者：已存之小局仍舊載入而繪之。
+
+行之時亦適其端闈：凡可見之格下於最小可讀之度，則主區暫為 info 與 controls 上下之分（猶不可容，則惟留 controls），底之提示條常在。所擇之局與 `layouts.json` 皆不易，端闈復廣則自還其舊。詳見 [UI_LAYOUTS_en_US.md](../UI_LAYOUTS_en_US.md#compact-fallback-on-very-small-terminals)。
 
 ### info 之格
 

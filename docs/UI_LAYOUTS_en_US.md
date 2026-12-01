@@ -209,15 +209,54 @@ size  = end - start
 ```
 
 Adjacent panes share the same boundary, so the pixel partition has no gaps and no
-double-owned cells. A pane can become `1 × N` or `N × 1` on a very small terminal;
-it is still created and filled with its background. A pane whose width or height
+double-owned cells. These rules describe the raw geometry, i.e. the partition
+computed straight from the tree, before any compact substitution; in that raw
+geometry a pane can become `1 × N` or `N × 1` on a very small terminal, and it is
+still created and filled with its background. A pane whose width or height
 rounds to 0 owns no cells and gets no window; a neighbouring pane covers those
 sub-pixel strips, so no blank cell appears.
 
-If a positive-area window cannot be created, the runtime falls back to a
-single full-screen `playlist` rescue layout, so the main area remains filled.
-If the selected tree somehow fails validation, the compiled-in classic tree is
-used; this is a defensive fallback, not a user-facing rejection.
+If a positive-area window still cannot be created after the compact
+substitution, the runtime falls back to a single full-screen `playlist` rescue
+layout, so the main area remains filled. If the selected tree somehow fails
+validation, the compiled-in classic tree is used; this is a defensive fallback,
+not a user-facing rejection. The compact fallback below may replace the
+main-area panes for the current geometry, but it never rewrites the tree or the
+layout files.
+
+<a id="compact-fallback-on-very-small-terminals"></a>
+### Compact fallback when the selected layout does not fit
+
+A layout is never rejected just because the terminal is small, and a pane is
+never squeezed below the size where it can still show something useful. The
+check is layout-relative rather than tied to absolute terminal sizes: it looks
+at every visible pane rectangle produced by the selected tree, so a degenerate
+custom layout — a 1 % pane next to a 99 % pane, or a stacked pair that leaves
+one pane under the minimum — triggers the same fallback even on a large
+terminal. When at least one visible pane would fall under its minimum *content*
+area — 12×3 cells, 12×2 for `lyrics`, 8×2 for `spectrum`, 8×3 for `vinyl`, so a
+complete window (one border cell on each side) needs 14×5, 14×4, 10×4 and
+10×5 — the runtime switches, for the current geometry only, to a compact
+variant of the main area:
+
+1. `info` on top of `controls` (a `col` split at 500‰, both spanning the full
+   width) — used when both panes still reach their minimum, which for the
+   classic tree means at least 14 columns and 11 rows;
+2. `controls` alone over the whole main area — used when even the stacked pair
+   does not fit (any terminal with a non-empty main area, i.e. 2 rows or more).
+
+The bottom hint bar keeps its reserved row in both tiers, so nothing is drawn
+under it. The choice is transient: the selected layout id, the layout catalog
+and `layouts.json` are never modified. The tier applied by the last main-view
+rebuild is available to diagnostics (`ui_layout_compact_tier()`), and the
+`compact fallback active/cleared` debug log lines record the original layout id,
+terminal size, tier and triggering pane with its actual and required size.
+Growing the terminal rebuilds the geometry after the usual 40 ms resize debounce
+and restores the selected layout automatically. The decision
+runs in the main view only; it is skipped while the layout editor is open (the
+editor draws on `stdscr`) and is recomputed when the main view returns. Window
+creation failures still fall back to the full-screen `playlist` rescue layout
+above, which remains the last resort.
 
 ## Built-in presets
 
