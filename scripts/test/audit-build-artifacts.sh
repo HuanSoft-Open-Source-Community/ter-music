@@ -414,12 +414,31 @@ audit_rpm() {
             fi
         fi
 
-        while IFS= read -r -d '' file; do
-            size="$(stat -c '%s' "$file" 2>/dev/null || echo 0)"
-            if [ "$size" -gt 0 ]; then pass "RPM el${el} 源码包非空：$(basename "$file")"
-            else fail "RPM el${el} 源码包为空：$(basename "$file")"; fi
-        done < <(find "$d/../source" -maxdepth 1 -type f -name '*.src.rpm' -print0 2>/dev/null | sort -z)
     done
+
+    # EL 中立 src.rpm 全局唯一：build/rpm/source/*.src.rpm，文件名不含 .elN。
+    # 不再按每个 EL 的 source/ 子目录查找（旧布局已废弃）。
+    local srpm srpm_name
+    local -a srpms=()
+    if [ -d "$ROOT/build/rpm/source" ]; then
+        while IFS= read -r -d '' srpm; do srpms+=("$srpm"); done \
+            < <(find "$ROOT/build/rpm/source" -maxdepth 1 -type f -name '*.src.rpm' -print0 | sort -z)
+    fi
+    if [ "${#srpms[@]}" -eq 0 ]; then
+        skip "RPM 源码包：未找到 build/rpm/source/*.src.rpm"
+    else
+        for srpm in "${srpms[@]}"; do
+            srpm_name="$(basename "$srpm")"
+            size="$(stat -c '%s' "$srpm" 2>/dev/null || echo 0)"
+            if [ "$size" -gt 0 ]; then pass "EL 中立源码包非空：$srpm_name"
+            else fail "EL 中立源码包为空：$srpm_name"; fi
+            if printf '%s' "$srpm_name" | grep -Eq -- '\.el[0-9]+\.'; then
+                fail "源码包文件名仍含 EL 标记：$srpm_name"
+            else
+                pass "源码包文件名不含 .elN：$srpm_name"
+            fi
+        done
+    fi
 }
 # ── AppImage ───────────────────────────────────────────────────────────
 audit_appimage() {

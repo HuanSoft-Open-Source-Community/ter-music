@@ -10,9 +10,15 @@
 #   - /usr/bin、/usr/share/applications、/usr/share/icons/hicolor 下只放
 #     指向 /opt 实体的相对符号链接（可由 rpm 在卸载时安全移除）。
 #
-# 内置消音模型：build-rpm.sh 用 tm_ensure_model 下载/校验后复制到源码树
-# 的 .tm-bundled-model/UVR_MDXNET_3_9662.onnx（.tmp staging 内），%build 通过
-# -DTER_MUSIC_BUNDLED_MODEL 注入；CMake 会再校验大小 + SHA256 才安装。
+# 内置消音模型：源码 tarball / EL 中立 src.rpm 不含 .onnx；%prep 复用
+# scripts/build/common.sh 的 tm_stage_bundled_model（内含 tm_ensure_model 的
+# 大小 + SHA256 校验）在构建期注入，%build 用 -DTER_MUSIC_BUNDLED_MODEL 传入，
+# CMake 再校验一次大小 + SHA256 才安装。build-rpm.sh 通过 _tm_model_cache
+# 宏把宿主已校验的缓存目录传给 %prep；外部 --rebuild 不带该宏时回退到默认
+# 缓存并从官方 URL 下载，同样经大小 + SHA256 校验。
+#
+# 版本：这里的默认值只用于手工 rpmbuild；build-rpm.sh 生成 src.rpm 时会把
+# SPECS 副本里的兜底版本钉死为实际版本，保证不带 --define 直接 --rebuild 成功。
 
 %{!?_version:%global _version 26.4.1.0}
 %{!?_tm_build_type:%global _tm_build_type Release}
@@ -76,6 +82,18 @@ output, and ncursesw for the text user interface.
 
 %prep
 %setup -q -n %{name}-%{_version}
+
+# 构建期注入内置消音模型：源码包里没有 .onnx，这里复用仓库脚本的下载 +
+# 大小/SHA256 校验链路（tm_ensure_model），把通过校验的模型复制进
+# ./.tm-bundled-model，供下方 -DTER_MUSIC_BUNDLED_MODEL 使用。
+# build-rpm.sh 传 _tm_model_cache 时复用宿主已校验缓存，避免重复下载；
+# 外部 --rebuild 未传该宏时用默认缓存（缺失则按官方 URL 下载）。
+%{?_tm_model_cache:export TER_MUSIC_MODEL_CACHE_DIR="%{_tm_model_cache}"}
+bash -c '
+    set -e
+    . ./scripts/build/common.sh
+    tm_stage_bundled_model .tm-bundled-model
+'
 
 %build
 mkdir -p build
