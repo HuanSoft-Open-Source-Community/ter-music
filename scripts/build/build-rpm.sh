@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# 每个 EL（7/8/9/10）一个 RPM；仅 FFmpeg 静态。
-# 默认只出二进制 RPM；--with-source / --with-debuginfo 按需追加。
+# 每个 EL（7/8/9/10）一个二进制 RPM；仅 FFmpeg 静态。
+# 默认只出二进制 RPM；--with-source 额外生成一份 EL 中立 .src.rpm，
+# --with-debuginfo 按需追加调试包。
 
 set -euo pipefail
 
@@ -23,7 +24,7 @@ show_help() {
   -a, --arch ARCH         仅支持 x86_64（默认 x86_64）
       --el LIST           目标 EL：7,8,9,10 或 all（默认 all）
   -k, --keep-temp         保留 .tmp/rpm
-      --with-source       额外生成 .src.rpm
+      --with-source       额外生成一份 EL 中立 .src.rpm（build/rpm/source/）
       --with-debuginfo    额外生成 -debuginfo/-debugsource rpm
       --rebuild-image     强制重建对应 EL 镜像
       --no-cache          docker build 不使用缓存
@@ -31,7 +32,7 @@ show_help() {
 
 输出:
   二进制: build/rpm/el<N>/x86_64/
-  源码:   build/rpm/el<N>/source/（仅 --with-source）
+  源码:   build/rpm/source/（仅 --with-source，一份 EL 中立 src.rpm）
 EOF
 }
 
@@ -89,7 +90,10 @@ for el in "${EL_ARRAY[@]}"; do
 done
 
 # 宿主机入口：每个 EL 委托一次 Docker。
+# EL 中立 src.rpm 与构建目标无关，只由第一个目标 EL 容器产出一次，
+# 避免多容器重复生成/互相覆盖同一份 build/rpm/source/*.src.rpm。
 if ! tm_is_container; then
+    source_built=false
     for el in "${EL_ARRAY[@]}"; do
         if [ "$el" = "7" ]; then
             base_image="centos:7"
@@ -107,7 +111,10 @@ if ! tm_is_container; then
         [ "$NO_CACHE" = true ] && xb_args+=(--no-cache)
         inner=(-v "$VERSION" -a "$ARCH" --el "$el")
         [ "$KEEP_TEMP" = true ] && inner+=(-k)
-        [ "$WITH_SOURCE" = true ] && inner+=(--with-source)
+        if [ "$WITH_SOURCE" = true ] && [ "$source_built" = false ]; then
+            inner+=(--with-source)
+            source_built=true
+        fi
         [ "$WITH_DEBUGINFO" = true ] && inner+=(--with-debuginfo)
         "${REPO_ROOT}/scripts/docker/docker-build.sh" "${xb_args[@]}" -- "${inner[@]}"
     done
@@ -121,22 +128,32 @@ for el in "${EL_ARRAY[@]}"; do
     RPMBUILD="${WORK}/rpmbuild"
     SRC="${WORK}/src/${PACKAGE_NAME}-${VERSION}"
     OUT_BIN="${REPO_ROOT}/build/rpm/el${el}/x86_64"
-    OUT_SRC="${REPO_ROOT}/build/rpm/el${el}/source"
+    # 一份 EL 中立 src.rpm 全局唯一，不按 EL 分目录。
+    OUT_SRC="${REPO_ROOT}/build/rpm/source"
 
     rm -rf "$WORK"
     mkdir -p "$RPMBUILD"/{BUILD,RPMS,SOURCES,SPECS,SRPMS} "$OUT_BIN" "$OUT_SRC"
 
-    # 内置消音模型：下载/校验到 .tmp/models 缓存并复用。rpmbuild 的 %setup
-    # 只解压 SOURCES 里的 tarball，因此把模型复制进 staging 的临时目录，
-    # 由 spec %build 用 -DTER_MUSIC_BUNDLED_MODEL=<staging 路径> 注入。
+    # 内置消音模型：下载/校验到 .tmp/models 缓存，供 spec %prep 的
+    # tm_stage_bundled_model 复用。模型不进源码 staging：源码 tarball 与
+    # EL 中立 src.rpm 都不含 .onnx，构建期再注入并由 CMake 复核 size/SHA256。
     tm_ensure_model || exit 1
     tm_stage_source "$SRC"
-    mkdir -p "${SRC}/.tm-bundled-model"
-    cp -f -- "$TM_MODEL_PATH" "${SRC}/.tm-bundled-model/${TM_MODEL_NAME}"
-    tm_log_info "bundled karaoke model staged: ${SRC}/.tm-bundled-model/${TM_MODEL_NAME}"
     archive="${RPMBUILD}/SOURCES/${PACKAGE_NAME}-${VERSION}.tar.gz"
     tar -czf "$archive" -C "$(dirname "$SRC")" "$(basename "$SRC")"
-    cp -f "${REPO_ROOT}/rpm/${PACKAGE_NAME}.spec" "${RPMBUILD}/SPECS/"
+
+    # 版本钉死：命令行 --define 不会存进 SRPM，cpio 里是 SPECS 下的 spec 副本。
+    # 把兜底版本替换成本次 VERSION，保证别人不带 --define 直接 --rebuild
+    # 也能找到同名 Source0 tarball；%if 0%{?rhel} 与 Release: 1%{?dist}
+    # 原样保留，重建时仍按目标 EL 重新展开。
+    spec_copy="${RPMBUILD}/SPECS/${PACKAGE_NAME}.spec"
+    cp -f "${REPO_ROOT}/rpm/${PACKAGE_NAME}.spec" "$spec_copy"
+    sed -i "s|^%{!?_version:%global _version [0-9.]*}\$|%global _version ${VERSION}|" "$spec_copy"
+    if grep -qF '%{!?_version:%global _version' "$spec_copy" || \
+       ! grep -qFx "%global _version ${VERSION}" "$spec_copy"; then
+        tm_log_error "failed to pin _version ${VERSION} in spec copy: ${spec_copy}"
+        exit 1
+    fi
 
     rpm_args=(
         --define "_topdir ${RPMBUILD}"
@@ -146,6 +163,9 @@ for el in "${EL_ARRAY[@]}"; do
         --define "_rpmdir ${RPMBUILD}/RPMS"
         --define "_srcrpmdir ${RPMBUILD}/SRPMS"
         --define "_version ${VERSION}"
+        # 把宿主已校验的模型缓存传给 %prep 复用；命令行宏不会写进 src.rpm
+        # 的 spec，外部 --rebuild 仍按默认缓存/网络获取并自行校验。
+        --define "_tm_model_cache ${TM_MODEL_CACHE_DIR}"
         --target "$ARCH"
     )
     if [ "$WITH_DEBUGINFO" = true ]; then
@@ -153,16 +173,20 @@ for el in "${EL_ARRAY[@]}"; do
     else
         rpm_args+=(--define "debug_package %{nil}")
     fi
-    if [ "$WITH_SOURCE" = true ]; then
-        rpm_args+=(-ba)
-    else
-        rpm_args+=(-bb)
-    fi
-    rpm_args+=("${RPMBUILD}/SPECS/${PACKAGE_NAME}.spec")
 
-    if ! rpmbuild "${rpm_args[@]}"; then
+    # 二进制 RPM 恒用 -bb；源码包单独用 -bs，绝不因 --with-source 改写二进制构建。
+    if ! rpmbuild "${rpm_args[@]}" -bb "${RPMBUILD}/SPECS/${PACKAGE_NAME}.spec"; then
         tm_log_error "rpmbuild failed for el${el}"
         exit 1
+    fi
+    if [ "$WITH_SOURCE" = true ]; then
+        # dist 置空 => 不绑 EL 的单份 src.rpm；cpio 里的 spec 保留 %if 与
+        # Release: 1%{?dist}，各 EL --rebuild 时按目标系统重新展开。
+        if ! rpmbuild "${rpm_args[@]}" --define 'dist %{nil}' \
+                -bs "${RPMBUILD}/SPECS/${PACKAGE_NAME}.spec"; then
+            tm_log_error "rpmbuild -bs (EL-neutral src.rpm) failed for el${el}"
+            exit 1
+        fi
     fi
 
     found_bin=0

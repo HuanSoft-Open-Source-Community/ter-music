@@ -199,8 +199,30 @@ static_checks() {
         "build-deb.sh 把模型复制进 deb staging（源码包自包含）"
     has_grep "debian/rules" 'TER_MUSIC_BUNDLED_MODEL = \$(CURDIR)/\.tm-bundled-model/UVR_MDXNET_3_9662.onnx' \
         "debian/rules 在无环境变量时回退到源码树 staging 模型"
-    has_grep "scripts/build/build-rpm.sh" '\.tm-bundled-model' \
-        "build-rpm.sh 把模型复制进 rpm staging"
+    # RPM 源码包改为单份 EL 中立：模型不进源码 tarball，由 spec %prep 在
+    # 构建期注入（tm_stage_bundled_model 内含 size/SHA256 校验）。
+    has_grep "$spec" 'tm_stage_bundled_model \.tm-bundled-model' \
+        "rpm spec 在 %prep 调 tm_stage_bundled_model 构建期注入模型"
+    has_grep "$spec" 'TER_MUSIC_MODEL_CACHE_DIR="%{_tm_model_cache}"' \
+        "rpm spec 从 _tm_model_cache 宏复用已校验缓存"
+    has_fixed "scripts/build/build-rpm.sh" 'sed -i "s|^%{!?_version:%global _version' \
+        "build-rpm.sh 钉死 spec 副本里的 _version（--rebuild 无需 --define）"
+    has_fixed "scripts/build/build-rpm.sh" 'build/rpm/source' \
+        "build-rpm.sh 输出单份 EL 中立 src.rpm 到 build/rpm/source/"
+    has_fixed "scripts/build/build-rpm.sh" "--define 'dist %{nil}'" \
+        "build-rpm.sh 用 dist %{nil} 生成 EL 中立 src.rpm"
+    has_fixed "scripts/build/build-rpm.sh" 'rpmbuild "${rpm_args[@]}" -bb' \
+        "build-rpm.sh 二进制恒用 -bb"
+    if grep -qE -- 'rpm_args\+=\(-ba\)' scripts/build/build-rpm.sh; then
+        bad "build-rpm.sh 仍用 -ba 生成按 EL 区分的 src.rpm"
+    else
+        ok "build-rpm.sh 不再用 -ba"
+    fi
+    if grep -q '\.tm-bundled-model' scripts/build/build-rpm.sh; then
+        bad "build-rpm.sh 仍把模型复制进 rpm staging（src.rpm 会含 .onnx）"
+    else
+        ok "build-rpm.sh 不把模型复制进 rpm staging（src.rpm 不含 .onnx）"
+    fi
     # t4 起 AUR 验收改为真实 git source 构建：模型预置到 makepkg 的 SRCDEST
     # （makepkg 仍按 sha256sums 校验），不再预置到工作树 staging 的 $srcdir。
     has_grep "scripts/build/build-aur.sh" 'cp -f -- "\$TM_MODEL_PATH" "\${SRCDEST}/\${TM_MODEL_NAME}"' \

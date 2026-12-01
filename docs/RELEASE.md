@@ -60,7 +60,8 @@ Release → （决定投递时）AUR**。任何一步失败都停在上一步，
   链接。
 - 所有包都内置消音模型 `share/ter-music/models/uvr-mdxnet-3-9662.onnx`（29,704,436 B，
   SHA-256 `e02220e8…aadc`）与 `models/NOTICE.md`；构建期由 `tm_ensure_model` 下载/校验后注入，
-  缺模型或坏模型直接失败。源码包同样自包含（体积约 +28 MB）。
+  缺模型或坏模型直接失败。DEB 源码包同样自包含（体积约 +28 MB）；RPM 的 EL 中立 src.rpm 不含
+  `.onnx`，模型在构建期下载 + 校验后注入，二进制 RPM 仍内置已校验的模型。
 - **ONNX Runtime 交付**：发布包（DEB / 4 个 RPM / AppImage）静态链接 ONNX Runtime 1.21（由 Debian
   pool 的 `onnxruntime 1.21.0+dfsg` 源码构建），安装后不依赖系统 `libonnxruntime`，`readelf -d`
   无 `libonnxruntime`；静态库符号上限 GLIBC_2.17（centos:7 + devtoolset-11），同一份库覆盖
@@ -82,14 +83,16 @@ Release → （决定投递时）AUR**。任何一步失败都停在上一步，
 
 | 选项 | DEB | RPM |
 | --- | --- | --- |
-| `--with-source` | `build/deb/source/*.dsc`、`*.orig.tar.gz`、`*.debian.tar.xz` | `build/rpm/el<N>/source/*.src.rpm` |
+| `--with-source` | `build/deb/source/*.dsc`、`*.orig.tar.gz`、`*.debian.tar.xz` | `build/rpm/source/*.src.rpm`（单份 EL 中立，不含 ONNX） |
 | `--with-debuginfo` | `build/deb/amd64/*-dbgsym_*.deb` | `build/rpm/el<N>/x86_64/*-debuginfo-*.rpm`、`*-debugsource-*.rpm` |
 
 说明：
 
 - DEB 源码包通过 `dpkg-buildpackage -S` 生成，`.orig.tar.gz` 会排除 `debian/`。
 - DEB 调试包由 debhelper 的 `dh_strip` 自动生成；默认用 `noautodbgsym` 抑制，请求时移除。
-- RPM 源码包通过 `rpmbuild -ba` 生成。
+- RPM 二进制包恒用 `rpmbuild -bb`；EL 中立源码包单独用 `rpmbuild -bs --define 'dist %{nil}'` 生成一份到 `build/rpm/source/`，不按 EL 分目录。spec 副本里的兜底 `_version` 已钉死为本次版本，`dist` 留空，`%if 0%{?rhel}` 与 `Release: 1%{?dist}` 原样保留，各 EL 上 `--rebuild` 时按目标系统重新展开。
+- RPM src.rpm 不含 ONNX 模型：`--rebuild` 时 spec `%prep` 调 `tm_stage_bundled_model` 下载 + 大小/SHA-256 校验后注入，CMake 再复核；无网络 buildroot 需预置模型缓存（`_tm_model_cache` 不会写进 src.rpm）。
+- **已实证（EL7/8/9/10 四容器实跑，VERSION=26.4.1.0；证据 `/tmp/tm-rpm-evidence/`、`/tmp/tm-rpm-evidence/rebuild/`）：** 中立 src.rpm 唯一一份、文件名无 `.elN`，`rpm2cpio … | cpio -t` 确认 src.rpm 内无 `.onnx`；全程不传 `--define _version` 直接在四容器 `rpmbuild --rebuild` 均 exit 0，主包 Release 实测为 `1.el7`/`1.el8`/`1.el9`/`1.el10`（EL7 为 `cmake3` + devtoolset-11，EL8/9/10 为 `cmake`）；重建产物模型 29,704,436 B、SHA-256 `e02220e80d8253f4c2209f8924298b2b686bbdf2868b788ff5500fb9bd94aadc`，`/opt` 布局与 6 条相对软链齐全。Koji/Copr 类系统会比对源 SRPM Release 与重建产物 NVR、可能拒绝中立 src.rpm，属外部系统限制，本轮未做 Koji/Copr 实测。
 - RPM 默认传 `debug_package %{nil}`；请求调试包时不传，并使用 `RelWithDebInfo` + `$RPM_OPT_FLAGS`。
 - 这些选项只对 deb/rpm 生效；其他类型会忽略并给出警告。
 

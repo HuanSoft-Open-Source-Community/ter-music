@@ -68,10 +68,10 @@
 - 缓存：`.tmp/models/UVR_MDXNET_3_9662.onnx`（`TER_MUSIC_MODEL_CACHE_DIR` / `TER_MUSIC_MODEL_URL` 可覆盖，供离线镜像或测试）；命中且大小 `29704436` B、SHA-256 `e02220e8…aadc` 才复用。
 - 下载：`aria2c` 优先（构建镜像内已装），失败或缺失回退 `curl`/`wget`；写 `${cache}.part.$$`，校验通过后原子改名；坏缓存先丢弃，下载内容错误（大小或 SHA-256 不符）拒绝且不留 `.part`；网络失败给出可读错误并返回非 0；`flock` 串行化并发构建。
 - 注入：`cmake -DTER_MUSIC_BUNDLED_MODEL=<onnx>`；CMake 再次校验存在性、大小与整文件 SHA-256，不符直接 `FATAL_ERROR`，通过后安装为 `<prefix>/share/ter-music/models/uvr-mdxnet-3-9662.onnx`（重命名为小写），并安装 `resources/models/NOTICE.md`。
-- 五条链：`scripts/build/build-{deb,rpm,aur,appimage,linyaps}.sh` 均先 `tm_ensure_model`；`debian/rules`（env 优先，源码树 `.tm-bundled-model/` 回退，缺模型 `$(error)`）、rpm spec、`PKGBUILD`（`source` + `sha256sums`）、`build-appimage.sh`、`linglong/linglong.yaml.in` 各自传参。
+- 五条链：`scripts/build/build-{deb,rpm,aur,appimage,linyaps}.sh` 均先 `tm_ensure_model`；`debian/rules`（env 优先，源码树 `.tm-bundled-model/` 回退，缺模型 `$(error)`）、rpm spec（在 `%prep` 调 `tm_stage_bundled_model` 构建期注入，见 §3）、`PKGBUILD`（`source` + `sha256sums`）、`build-appimage.sh`、`linglong/linglong.yaml.in` 各自传参。
 - 未注入时 CMake 只 WARNING、不装占位模型：源码构建的 `make install` 产物不含模型，运行期提示“内置模型缺失”并播原声。
 - `*.onnx` 与 `/.tmp/models/` 均在 `.gitignore`；`aria2` 只在构建镜像里，不新增运行时依赖。
-- deb/rpm 的源码包会包含 staging 里的 `.tm-bundled-model/`（体积约 +28 MB），无外部缓存也能重建。
+- DEB 源码包会包含 staging 里的 `.tm-bundled-model/`（体积约 +28 MB），无外部缓存也能重建；RPM 的 EL 中立 src.rpm 不含 `.onnx`，模型改在 `%prep` 构建期下载 + 校验后注入（见 §3）。
 
 ### ONNX Runtime 静态库（官方包内置消音）
 
@@ -144,7 +144,7 @@ TER_MUSIC_XML_DEBUG=1 ter-music help 2>&1 | grep libxml2
 | `-a, --arch ARCH` | 仅 `x86_64` |
 | `--el LIST` | `7,8,9,10` 或 `all`，默认 `all` |
 | `-k, --keep-temp` | 保留 `.tmp/rpm` |
-| `--with-source` | 额外产出 `.src.rpm` |
+| `--with-source` | 额外产出一份 EL 中立 `.src.rpm`（`build/rpm/source/`） |
 | `--with-debuginfo` | 额外产出 `-debuginfo` / `-debugsource` rpm |
 | `--rebuild-image` | 强制重建对应 EL 镜像 |
 | `--no-cache` | `docker build` 不使用缓存 |
@@ -153,17 +153,23 @@ TER_MUSIC_XML_DEBUG=1 ter-music help 2>&1 | grep libxml2
 
 - EL7 的 ncursesw 是 `libncursesw.so.5`、libpng 是 `libpng15.so.15`；
 - EL8/9/10 是 `libncursesw.so.6`、`libpng16.so.16`。
-- 在“仅 FFmpeg 静态”的前提下，一个 RPM 无法可靠覆盖四代 EL，因此在对应 EL 容器里分别构建。
+- 在“仅 FFmpeg 静态”的前提下，一个 RPM 无法可靠覆盖四代 EL，因此在对应 EL 容器里分别构建。二进制包按 EL 区分；源码包例外——只有一份 EL 中立 `.src.rpm`，不按 EL 分目录。
 
 产物：
 
 - 二进制：`build/rpm/el<N>/x86_64/cn.org.huansoft.ter-music-<V>-1.el<N>.x86_64.rpm`
-- 源码：`build/rpm/el<N>/source/*.src.rpm`（仅 `--with-source`）
+- 源码：`build/rpm/source/*.src.rpm`（仅 `--with-source`，一份 EL 中立包，可在 EL7/8/9/10 上分别重建）
 - 调试：`build/rpm/el<N>/x86_64/*-debuginfo-*.rpm`、`*-debugsource-*.rpm`（仅 `--with-debuginfo`）
 
-安装布局：同 §1，`%install` 建 6 条相对链接，`%files` 同时收录 `/opt/apps/.../files` 实体与 `/usr` 链接；模型随源 tarball 进 `rpmbuild`，`%build` 传 `-DTER_MUSIC_BUNDLED_MODEL`（缺文件失败）。`build-rpm.sh` 产出后用 `rpm -qpl` / `rpm -qp --queryformat` 断言 opt 实体、6 个 `/usr` 路径、模型大小与 `/usr/bin/ter-music` 必须是符号链接。
+安装布局：同 §1，`%install` 建 6 条相对链接，`%files` 同时收录 `/opt/apps/.../files` 实体与 `/usr` 链接。源码 tarball / src.rpm 不含 `.onnx`：spec 在 `%prep` 复用 `scripts/build/common.sh` 的 `tm_stage_bundled_model`（内含 `tm_ensure_model` 的大小 + SHA-256 校验）构建期下载/注入 `./.tm-bundled-model`，`%build` 传 `-DTER_MUSIC_BUNDLED_MODEL`，CMake 再校验一次；缺文件或校验失败即失败。`build-rpm.sh` 把自己的已校验缓存经 `_tm_model_cache` 宏传给 `%prep`。产出后用 `rpm -qpl` / `rpm -qp --queryformat` 断言 opt 实体、6 个 `/usr` 路径、模型大小与 `/usr/bin/ter-music` 必须是符号链接。
 
 spec 位于 `rpm/cn.org.huansoft.ter-music.spec`。libxml2 同样由运行期 `dlopen` 加载，因此 spec 显式声明 `Requires: libxml2`。
+
+EL 中立 src.rpm 用 `rpmbuild -bs --define 'dist %{nil}'` 单独生成，二进制 RPM 恒用 `-bb`，`--with-source` 不会改写二进制构建；中立包只由第一个目标 EL 容器产出一次。src.rpm 的 cpio 内保留原 spec 的 `%if 0%{?rhel}` 分支与 `Release: 1%{?dist}`（spec 副本里的兜底 `_version` 已钉死为本次版本），因此在各 EL 上 `rpmbuild --rebuild <src.rpm>` 会按目标系统重新展开 EL7 的 `cmake3`/devtoolset-11 与 EL8+ 的 `cmake`，`dist` 与 NVR 也随目标 EL 生成。
+
+**实证（EL7/8/9/10 四容器实跑，VERSION=26.4.1.0；证据留存 `/tmp/tm-rpm-evidence/` 与 `/tmp/tm-rpm-evidence/rebuild/`）：** `--with-source` 在 EL7 容器以 `-bs --define 'dist %{nil}'` 生成唯一一份 `cn.org.huansoft.ter-music-26.4.1.0-1.src.rpm`（文件名无 `.elN`）；`rpm2cpio … | cpio -t` 只见 spec + Source0 tarball，锚定匹配确认 src.rpm 及其 tarball 内均无 `.onnx` / `.tm-bundled-model`。该中立 src.rpm 全程不传 `--define _version`，直接在 EL7/8/9/10 四容器 `rpmbuild --rebuild` 均 exit 0，主包 Release 实测展开为 `1.el7`/`1.el8`/`1.el9`/`1.el10`；EL7 构建日志为 `cmake3` + `-DCMAKE_C_COMPILER=/opt/rh/devtoolset-11/root/usr/bin/gcc`，EL8/9/10 均为 `cmake`、无 devtoolset。重建产物解包实测模型大小 `29704436` B、SHA-256 `e02220e80d8253f4c2209f8924298b2b686bbdf2868b788ff5500fb9bd94aadc`，`/opt/apps/cn.org.huansoft.ter-music/files` 布局 13 条必需路径与 6 条相对软链（1×`/usr/bin`、1×`/usr/share/applications`、4×icons，均相对、无绝对目标）齐全。重建时模型经挂载缓存 `/workspace/.tmp/models` 离线提供，无网络下载。
+
+注意：src.rpm 不含模型，`--rebuild`（包括 Koji/Copr 等无网络 buildroot）需在 `%prep` 阶段联网从官方 URL 下载模型，或预置默认缓存；`_tm_model_cache` 命令行宏不会写进 src.rpm，外部重建不继承，但下载后同样经过大小 + SHA-256 校验。**未实证／外部系统限制：** Koji/Copr 类构建系统会比对源 SRPM 的 Release 与重建产物的 NVR，可能拒绝这份 `dist` 留空、Release 未内嵌 `.elN` 的中立 src.rpm；本轮仅在本地 EL7/8/9/10 容器实测重建，未做 Koji/Copr 投递或构建实测，接入此类系统时须另行按其规则处理。
 
 ## 4. AppImage（Debian 10 容器）
 
