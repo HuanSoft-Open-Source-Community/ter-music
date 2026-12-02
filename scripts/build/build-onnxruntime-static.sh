@@ -387,7 +387,7 @@ tm_ort_ensure_eigen() {    tm_ort_fetch "${SOURCES_DIR}/${EIGEN_NAME}" "$EIGEN_P
     rm -rf "$EIGEN_SRC"
     tar -xf "${SOURCES_DIR}/${EIGEN_NAME}" -C "$DEPS_DIR"
     local extracted
-    extracted="$(find "$DEPS_DIR" -maxdepth 1 -type d -name 'eigen*' ! -name "eigen-${EIGEN_VERSION}" | head -1)"
+    extracted="$(find "$DEPS_DIR" -maxdepth 1 -type d -name 'eigen*' ! -name "eigen-${EIGEN_VERSION}" | sed -n 1p)"
     if [ -n "$extracted" ]; then
         rm -rf "$EIGEN_SRC"
         mv "$extracted" "$EIGEN_SRC"
@@ -539,14 +539,50 @@ tm_ort_ensure_image() {
 }
 
 # 产物是否可用：静态库存在、能列出成员、含 OrtGetApiBase，且来源/工具链匹配。
+# 每条 return 1 前打印具体失败项：真机曾只报笼统的 "artifacts look invalid"，
+# 没有逐条日志就无法判断是哪一项校验没过（校验强度不变，只增加可诊断性）。
 tm_ort_artifacts_ok() {
-    [ -s "$OUT_LIB" ] || return 1
-    [ -s "$OUT_CXX_LIB" ] || return 1
-    [ -s "$PROVENANCE" ] || return 1
-    grep -qx "source_sha256=${ORT_ORIG_SHA256}" "$PROVENANCE" 2>/dev/null || return 1
-    grep -qx "flavor=${FLAVOR}" "$PROVENANCE" 2>/dev/null || return 1
+    [ -s "$OUT_LIB" ] || {
+        tm_log_error "artifact check failed: static library missing or empty: ${OUT_LIB}"
+        return 1
+    }
+    [ -s "$OUT_CXX_LIB" ] || {
+        tm_log_error "artifact check failed: C++ runtime archive missing or empty: ${OUT_CXX_LIB}"
+        return 1
+    }
+    [ -s "$PROVENANCE" ] || {
+        tm_log_error "artifact check failed: provenance file missing or empty: ${PROVENANCE}"
+        return 1
+    }
+    grep -qx "source_sha256=${ORT_ORIG_SHA256}" "$PROVENANCE" 2>/dev/null || {
+        tm_log_error "artifact check failed: source_sha256 mismatch in ${PROVENANCE} (expected 'source_sha256=${ORT_ORIG_SHA256}')"
+        return 1
+    }
+    grep -qx "flavor=${FLAVOR}" "$PROVENANCE" 2>/dev/null || {
+        tm_log_error "artifact check failed: flavor mismatch in ${PROVENANCE} (expected 'flavor=${FLAVOR}', actual: $(grep '^flavor=' "$PROVENANCE" 2>/dev/null | tr '\n' ' ' || true))"
+        return 1
+    }
     if command -v nm >/dev/null 2>&1; then
-        nm -g --defined-only "$OUT_LIB" 2>/dev/null | grep -qw 'OrtGetApiBase' || return 1
+        # 先把 nm 输出落临时文件再 grep：原来的 `nm ... | grep -qw` 在
+        # set -o pipefail 下，grep -q 命中即退出会让 nm 收到 SIGPIPE(141)，
+        # 可能把有效产物误判为 invalid。校验条件不变，只去掉脆弱的管道写法。
+        local nm_dump nm_rc=0 tmp_base="${TMPDIR:-/tmp}"
+        [ -d "$tmp_base" ] || tmp_base=/tmp
+        nm_dump="$(mktemp "${tmp_base}/tm-ort-nm.XXXXXX")" || {
+            tm_log_error "artifact check failed: cannot create temp file for nm output"
+            return 1
+        }
+        nm -g --defined-only "$OUT_LIB" > "$nm_dump" 2>/dev/null || nm_rc=$?
+        if ! grep -qw 'OrtGetApiBase' "$nm_dump"; then
+            tm_log_error "artifact check failed: OrtGetApiBase symbol not found in ${OUT_LIB} (nm rc=${nm_rc})"
+            rm -f "$nm_dump"
+            return 1
+        fi
+        rm -f "$nm_dump"
+        if [ "$nm_rc" -ne 0 ]; then
+            tm_log_error "artifact check failed: nm returned ${nm_rc} for ${OUT_LIB}"
+            return 1
+        fi
     fi
     return 0
 }
@@ -641,8 +677,8 @@ tm_ort_probe_needed() {
 
 tm_ort_write_provenance() {
     local cxx_version glibc_version gcc_version cc_path lib_size cxx_size members
-    glibc_version="$(ldd --version 2>/dev/null | head -1 | awk '{print $NF}')"
-    gcc_version="$(gcc -dumpfullversion -dumpversion 2>/dev/null || gcc --version | head -1)"
+    glibc_version="$(ldd --version 2>/dev/null | sed -n 1p | awk '{print $NF}')"
+    gcc_version="$(gcc -dumpfullversion -dumpversion 2>/dev/null || gcc --version | sed -n 1p)"
     cc_path="$(command -v gcc)"
     lib_size="$(stat -c %s "$OUT_LIB")"
     cxx_size="$(stat -c %s "$OUT_CXX_LIB")"
@@ -665,7 +701,7 @@ tm_ort_write_provenance() {
         echo "toolchain_glibc=${glibc_version}"
         echo "toolchain_cxx_static_lib=${cxx_version:-unknown}"
         echo "built_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-        echo "cmake_version=$(cmake --version | head -1 | awk '{print $3}')"
+        echo "cmake_version=$(cmake --version | sed -n 1p | awk '{print $3}')"
         echo "archive_size=${lib_size}"
         echo "archive_members=${members}"
         echo "cxx_archive_size=${cxx_size}"
@@ -680,7 +716,7 @@ tm_ort_container_build() {
         # shellcheck disable=SC1091
         . /opt/rh/devtoolset-11/enable
     fi
-    tm_log_info "flavor=${FLAVOR} cc=$(gcc -dumpfullversion -dumpversion) glibc=$(ldd --version | head -1 | awk '{print $NF}')"
+    tm_log_info "flavor=${FLAVOR} cc=$(gcc -dumpfullversion -dumpversion) glibc=$(ldd --version | sed -n 1p | awk '{print $NF}')"
 
     mkdir -p "$CACHE_ROOT"
     rm -f "$OUT_LIB" "$PROVENANCE"
@@ -790,7 +826,7 @@ tm_ort_container_build() {
     {
         echo "# ONNX Runtime 静态库合并清单（顺序即 ar ADDLIB 顺序）"
         echo "# 合并时间: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-        echo "# 工具链: gcc $(gcc -dumpfullversion -dumpversion), glibc $(ldd --version | head -1 | awk '{print $NF}'), flavor=${FLAVOR}"
+        echo "# 工具链: gcc $(gcc -dumpfullversion -dumpversion), glibc $(ldd --version | sed -n 1p | awk '{print $NF}'), flavor=${FLAVOR}"
         echo "# 说明: ORT 静态构建会产出多个子目标归档（common/mlas/graph/framework/"
         echo "#       util/providers/optimizer/session/flatbuffers/lora）与第三方归档"
         echo "#       （onnx/protobuf-lite/flatbuffers/date/cpuinfo/pthreadpool/...）；"

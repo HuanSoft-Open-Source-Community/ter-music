@@ -15,7 +15,7 @@
 
 **Languages:** [简体中文（现代）](translations/README_zh-CN_Modern.md) · [中文（文言）](translations/README_zh-CN_Legacy.md)
 
-**Docs:** [Build & packaging (中文)](BUILD_GUIDE.md) · [TUI layouts](UI_LAYOUTS_en_US.md) · [D-Bus API](API_DBUS_en_US.md) · [Lyrics API](API_LYRICS_en_US.md) · [Release process (中文)](RELEASE.md) · [26.4.1.0 release notes](RELEASE_NOTES_26.4.1.0.md)
+**Docs:** [Build & packaging (中文)](BUILD_GUIDE.md) · [TUI layouts](UI_LAYOUTS_en_US.md) · [D-Bus API](API_DBUS_en_US.md) · [Lyrics API](API_LYRICS_en_US.md) · [Release process (中文)](RELEASE.md)
 
 ## Overview
 

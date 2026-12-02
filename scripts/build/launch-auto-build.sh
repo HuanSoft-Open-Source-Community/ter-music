@@ -129,6 +129,28 @@ run_cmd() {
     return "${PIPESTATUS[0]}"
 }
 
+# ONNX Runtime 静态库是 deb / rpm / appimage 三方共用的构建前置：集中预构建
+# 一次，首次干净构建只编一遍；各包脚本内 docker-build.sh 的 --ensure 保留，
+# 此时退化为校验+缓存命中，单独调用某个 build-*.sh 的独立可用性不变。
+# linyaps 不依赖该静态库，单类型构建时跳过，避免无谓的 docker 依赖。
+# 预构建是优化而非类型成功的硬前提：失败只告警并继续，各类型照常用自身
+# --ensure 复核（真实失败照常在汇总里暴露），绝不连坐跳过独立的 linyaps。
+need_ort=false
+for type in "${TYPES[@]}"; do
+    case "$type" in
+        deb|rpm|appimage) need_ort=true ;;
+    esac
+done
+ORT_PREP_FAIL=0
+if [ "$need_ort" = true ]; then
+    if run_cmd "${REPO_ROOT}/scripts/build/build-onnxruntime-static.sh" --ensure; then
+        ORT_PREP_FAIL=0
+    else
+        ORT_PREP_FAIL=1
+        tm_log_warn "ONNX static library prebuild failed; deb/rpm/appimage will re-check via their own --ensure, linyaps build continues"
+    fi
+fi
+
 run_type() {
     local type="$1"
     case "$type" in

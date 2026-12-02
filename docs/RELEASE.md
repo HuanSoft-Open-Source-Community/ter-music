@@ -225,9 +225,9 @@ ldconfig -p | grep onnxruntime || echo 'OK：容器内没有系统 ONNX Runtime'
 按顺序执行；每项都要留下命令与 exit code。
 
 1. [ ] **口径**：版本 `26.4.1.0`、tag `v26.4.1.0`、UAB 缓发、AUR 不投递，与
-   `docs/README.md` / `docs/RELEASE.md` / `docs/RELEASE_NOTES_26.4.1.0.md` 三处一致。
-2. [ ] **文档**（docs-release）：`debian/changelog` 顶部条目、`docs/RELEASE_NOTES_26.4.1.0.md`、
-   三语 README、`docs/RELEASE.md`、API 文档、`debian/copyright` 完成并与代码事实一致。
+   `docs/README.md` / `docs/RELEASE.md` 两处一致。
+2. [ ] **文档**（docs-release）：`debian/changelog` 顶部条目、三语 README、
+   `docs/RELEASE.md`、API 文档、`debian/copyright` 完成并与代码事实一致。
 3. [ ] **提交**（captain）：按仓库规矩建临时分支提交、merge 到 `testing` 保留痕迹；不合 master。
 4. [ ] **构建**（build-release）：从最终提交执行 `./scripts/build/launch-auto-build.sh -v 26.4.1.0
    -t deb,rpm,appimage`（源码包与调试包默认产出，无需额外选项）；记录 `build/release/` 清单、大小与
@@ -246,7 +246,7 @@ ldconfig -p | grep onnxruntime || echo 'OK：容器内没有系统 ONNX Runtime'
 12. [ ] 独立验收（verifier）出具 `.tmp/verify/REPORT.md`，逐项给出证据；FAIL 项不得进入下一步。
 13. [ ] **打 tag**（captain）：在最终发布提交上创建 `v26.4.1.0` 并推送；tag 不是构建前置条件。
 14. [ ] **上传 GitHub Release**：人工上传 `build/release/` 中的 DEB/RPM/AppImage 与 AUR 包
-    （AUR 包也可只作附件），附 `docs/RELEASE_NOTES_26.4.1.0.md` 内容；不包含 UAB/layer。
+    （AUR 包也可只作附件），发布说明写入 Release body；不包含 UAB/layer。
 15. [ ] **AUR 投递**（仅在决定投递时）：把 `_commit` 改为最终发布提交（tag 指向的提交）→
     Arch 环境内 `makepkg --printsrcinfo > .SRCINFO` → `makepkg` 完成
     最后一次本地验收 → 推送 `PKGBUILD`/`.SRCINFO` 到 AUR 仓库。

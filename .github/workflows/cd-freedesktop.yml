@@ -1,0 +1,94 @@
+name: CD (freedesktop)
+
+# 发布后的 freedesktop 构建验证（动态链接普通构建）：
+#   - Release 由发布流程（宿主 gh）创建，这里用 release: published 触发，
+#     避免与创建 Release 的步骤竞争；
+#   - 只用 ubuntu-latest + 系统包做普通 cmake 构建，FFmpeg 走系统共享库，
+#     ONNX Runtime 保持运行期 dlopen 的动态加载路径（不启用 STATIC_LINKING）；
+#   - 不用 docker、不产 deb/rpm/AppImage/UAB，只把二进制打包成 tar.gz 附加到
+#     已发布的 Release；构建失败即工作流失败，不做任何容错。
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: cd-freedesktop-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  freedesktop:
+    name: freedesktop build (dynamic)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # 版本号只从 tag 推导，不在这里硬编码。
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - name: Checkout the release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Install build dependencies (Ubuntu)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config \
+            libavcodec-dev libavformat-dev libswresample-dev libavutil-dev \
+            libavfilter-dev libswscale-dev libpng-dev libjpeg-dev \
+            libpulse-dev libncursesw5-dev libcurl4-openssl-dev libxml2-dev \
+            libsqlite3-dev libpipewire-0.3-dev libasound2-dev libdbus-1-dev \
+            zlib1g-dev ffmpeg
+
+      # 普通 freedesktop 构建：静态链接保持默认 OFF，ONNX Runtime 明确 OFF
+      # （AUTO 在发布机 /usr/local/lib/onnxruntime-static 存在时会误走静态）。
+      - name: Configure (freedesktop, dynamic)
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          [ -n "$version" ]
+          cmake -B build -DCMAKE_BUILD_TYPE=Release \
+            -DTER_MUSIC_VERSION="$version" \
+            -DSTATIC_LINKING=OFF \
+            -DTER_MUSIC_ONNXRUNTIME_STATIC=OFF
+
+      - name: Build
+        run: cmake --build build -j2
+
+      # 构建成功即验证通过；下面只做读回校验，确认产物确实是普通的动态链接
+      # freedesktop 构建，而不是被静态选项污染，也不是空壳二进制。
+      - name: Verify dynamic linking contract
+        run: |
+          set -euo pipefail
+          grep -q '^STATIC_LINKING:BOOL=OFF$' build/CMakeCache.txt
+          grep -q '^TER_MUSIC_ONNXRUNTIME_STATIC:STRING=OFF$' build/CMakeCache.txt
+          for lib in libavcodec libavformat libswresample libavutil libavfilter libswscale; do
+            ldd build/ter-music | grep -q "$lib" \
+              || { echo "::error::$lib is not a dynamic dependency of ter-music" >&2; exit 1; }
+          done
+          ./build/ter-music version | grep -F "$TAG" \
+            || { echo "::error::binary version does not match tag $TAG" >&2; exit 1; }
+
+      - name: Package freedesktop tarball
+        run: |
+          set -euo pipefail
+          name="ter-music-${TAG}-freedesktop-x86_64"
+          rm -rf "dist/$name" "dist/$name.tar.gz"
+          mkdir -p "dist/$name"
+          install -m 0755 build/ter-music "dist/$name/ter-music"
+          install -m 0644 LICENSE "dist/$name/LICENSE"
+          install -m 0644 docs/README.md "dist/$name/README.md"
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          tar -tzf "dist/$name.tar.gz"
+
+      - name: Attach tarball to the published Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" \
+            "dist/ter-music-${TAG}-freedesktop-x86_64.tar.gz" \
+            --repo "$GITHUB_REPOSITORY" --clobber
