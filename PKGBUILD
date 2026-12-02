@@ -35,8 +35,8 @@ _prefix=/opt/apps/$_appid/files
 # 当前值 = origin/testing 最新提交（git rev-parse origin/testing，2026-11-27）。
 _commit=32737f0a49a77834564d69bce3847538ae6c2e60
 # 内置消音模型（UVR-MDX-NET 3 / 9662）：构建时由 makepkg 下载并按 sha256sums
-# 校验；本地验收（scripts/build/build-aur.sh）会把校验过的缓存文件预置到
-# makepkg 的 SRCDEST 复用（makepkg 仍会再做一次 sha256 校验）。
+# 校验；本地验收可把校验过的缓存文件预置到 makepkg 的 SRCDEST 复用
+# （makepkg 仍会再做一次 sha256 校验）。
 _model=UVR_MDXNET_3_9662.onnx
 _model_url=https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_3_9662.onnx
 # CMake 安装后的文件名（install(FILES ... RENAME uvr-mdxnet-3-9662.onnx)）。

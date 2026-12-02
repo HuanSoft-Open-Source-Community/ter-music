@@ -36,7 +36,7 @@ show_help() {
       --build-arg K=V      传给 docker build，可重复
       --rebuild            删除并重建镜像
       --no-cache           docker build 不使用缓存
-      --root               以 root 运行容器（AUR 安装验收需要）
+      --root               以 root 运行容器（供需要 root 的构建/验收脚本使用）
   -i, --interactive        进入容器交互式 shell
   -h, --help               显示帮助
 

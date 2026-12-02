@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # 在 Debian 10（glibc 2.28）容器里构建 AppImage。
-# 二进制仅 FFmpeg 静态；libxml2 连同依赖一起打包进 AppDir。
+# 二进制 FFmpeg + ONNX Runtime 静态；libxml2 连同依赖一起打包进 AppDir。
 
 set -euo pipefail
 

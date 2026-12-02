@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 #
-# 一键构建 ter-music 的 deb/rpm/linyaps/appimage/aur。
+# 一键构建 ter-music 的 deb/rpm/appimage/linyaps（linyaps 产出 UAB + layer）。
 # 版本只由 -v 指定；RPM 默认构建 EL7/8/9/10 四包。
+# 宿主工具（docker/ll-builder 等）一律按运行期 PATH/DOCKER_HOST 解析，
+# 脚本不硬编码宿主路径；构建机可用环境变量注入本机工具位置。
 
 set -euo pipefail
 
@@ -12,11 +14,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REPO_ROOT="$SCRIPT_DIR"
 VERSION=""
 ARCH="amd64"
-TYPES=(deb rpm linyaps appimage aur)
+TYPES=(deb rpm linyaps appimage)
 RPM_EL="all"
 KEEP_TEMP=false
-WITH_SOURCE=false
-WITH_DEBUGINFO=false
+WITH_SOURCE=true
+WITH_DEBUGINFO=true
 REBUILD_IMAGES=false
 FAIL_FAST=false
 LOG_FILE=""
@@ -33,14 +35,19 @@ show_help() {
 选项:
   -v, --version VERSION   必填；三段自动补 .0 为四段
   -a, --arch ARCH         仅支持 amd64（默认 amd64）
-  -t, --types LIST        deb,rpm,linyaps,appimage,aur（默认全部）
+  -t, --types LIST        deb,rpm,linyaps,appimage（默认全部）
       --rpm-el LIST       7,8,9,10 或 all（默认 all）
   -k, --keep-temp         保留各脚本临时目录
-      --with-source       给 deb/rpm 追加源码包
-      --with-debuginfo    给 deb/rpm 追加调试包
+      --with-source       给 deb/rpm 追加源码包（默认开启）
+      --without-source    关闭 deb/rpm 源码包（默认开启时可显式关闭）
+      --with-debuginfo    给 deb/rpm 追加调试包（默认开启）
+      --without-debuginfo 关闭 deb/rpm 调试包（默认开启时可显式关闭）
       --rebuild-images    强制重建所有 Docker 镜像
       --fail-fast         任一类型失败立即停止
   -h, --help              显示帮助
+
+类型说明:
+  linyaps  宿主 ll-builder 构建，产出 UAB + layer（build/linyaps/x86_64/）
 EOF
 }
 
@@ -56,7 +63,9 @@ while [[ $# -gt 0 ]]; do
         --rpm-el) RPM_EL="${2:-}"; shift 2 ;;
         -k|--keep-temp) KEEP_TEMP=true; shift ;;
         --with-source) WITH_SOURCE=true; shift ;;
+        --without-source) WITH_SOURCE=false; shift ;;
         --with-debuginfo) WITH_DEBUGINFO=true; shift ;;
+        --without-debuginfo) WITH_DEBUGINFO=false; shift ;;
         --rebuild-images) REBUILD_IMAGES=true; shift ;;
         --fail-fast) FAIL_FAST=true; shift ;;
         *)
@@ -78,7 +87,7 @@ if [ "${#TYPES[@]}" -eq 0 ]; then
 fi
 for type in "${TYPES[@]}"; do
     case "$type" in
-        deb|rpm|linyaps|appimage|aur) ;;
+        deb|rpm|linyaps|appimage) ;;
         *) tm_log_error "unsupported type: $type"; exit 1 ;;
     esac
 done
@@ -91,7 +100,8 @@ if [ "$WITH_SOURCE" = true ] || [ "$WITH_DEBUGINFO" = true ]; then
         fi
     done
     if [ "$has_deb_rpm" = false ]; then
-        tm_log_warn "--with-source/--with-debuginfo only apply to deb/rpm; ignoring"
+        # 仅含 appimage/linyaps 时源码/调试包开关不适用，静默忽略：
+        # 默认已开启，若此处告警则每次单类型构建都会产生误导性提示。
         WITH_SOURCE=false
         WITH_DEBUGINFO=false
     fi
@@ -149,12 +159,6 @@ run_type() {
             [ "$REBUILD_IMAGES" = true ] && args+=(--rebuild-image)
             run_cmd "${REPO_ROOT}/scripts/build/build-appimage.sh" "${args[@]}"
             ;;
-        aur)
-            local args=(-v "$VERSION" -a x86_64)
-            [ "$KEEP_TEMP" = true ] && args+=(-k)
-            [ "$REBUILD_IMAGES" = true ] && args+=(--rebuild-image)
-            run_cmd "${REPO_ROOT}/scripts/build/build-aur.sh" "${args[@]}"
-            ;;
     esac
 }
 
@@ -188,6 +192,7 @@ if [ "${#FAILED_TYPES[@]}" -gt 0 ]; then
     echo "失败类型: ${FAILED_TYPES[*]}"
 fi
 echo "日志: ${LOG_FILE}"
+echo "UAB/layer（linyaps 产物）: ${REPO_ROOT}/build/linyaps/x86_64/"
 echo "release: ${REPO_ROOT}/build/release/"
 ls -lh "${REPO_ROOT}/build/release/" 2>/dev/null || true
 

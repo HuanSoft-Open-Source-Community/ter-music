@@ -2,7 +2,7 @@
 
 本流程只使用仓库内的打包系统。版本号由 `-v/--version` 指定（必填），打包脚本不读取 git tag，
 也不自动探测 `types.h`。
-默认不产出源码包或调试包；需要时显式传入 `--with-source` / `--with-debuginfo`。
+默认产出源码包与调试包；不需要时传入 `--without-source` / `--without-debuginfo` 关闭。
 
 ## 〇、本次发布决定（26.4.1.0）
 
@@ -10,7 +10,7 @@
 | --- | --- |
 | 版本 | 应用 `26.4.1.0`（`APP_VERSION` = `v26.4.1.0`），包版本 `26.4.1.0-1` |
 | tag 名 | `v26.4.1.0`（验收通过后打在最终发布提交上；构建不依赖 tag） |
-| 发布产物 | 1 个 DEB、4 个 RPM（EL7–10）、1 个 AppImage、1 个 AUR 包；源码包/调试包可选 |
+| 发布产物 | 1 个 DEB、4 个 RPM（EL7–10）、1 个 AppImage、1 个 AUR 包；源码包/调试包默认产出 |
 | UAB / layer | **本次缓发**：等上游 linyaps-box PR #295 的修复释出后再发布（ll-box ≤ 2.3.5 冷启动重放问题） |
 | AUR | 本轮只做本地验收，**不投递**；`_commit` 临时钉在 `32737f0`，投递前改为最终发布提交 |
 | GitHub Release | 人工上传（GitHub Release workflow 已于 2026-08-17 移除） |
@@ -23,7 +23,7 @@ Release → （决定投递时）AUR**。任何一步失败都停在上一步，
 ## 一、准备版本
 
 ```bash
-./scripts/build/launch-auto-build.sh -v 26.4.1.0 -t deb,rpm,appimage,aur
+./scripts/build/launch-auto-build.sh -v 26.4.1.0 -t deb,rpm,appimage
 ```
 
 - 版本格式为 `<yy>.<q>.<x>.<y>`（年、季、线、修正）；三段会自动补 `.0`，也接受 `v` 前缀。
@@ -32,7 +32,7 @@ Release → （决定投递时）AUR**。任何一步失败都停在上一步，
   `_version` 保持同一个开发默认值；打包时以 `-v` 为准，构建脚本会在临时副本里重写
   `debian/changelog` 与 `PKGBUILD` 的版本。
 - 本次发布**不构建 UAB**：`launch-auto-build.sh` 的默认类型仍含 `linyaps`，发布构建请显式传
-  `-t deb,rpm,appimage,aur`；`build-linyaps.sh` 保留在仓库中供上游修复释出后使用。
+  `-t deb,rpm,appimage`；`build-linyaps.sh` 保留在仓库中供上游修复释出后使用。
 
 ## 二、默认产物
 
@@ -68,23 +68,30 @@ Release → （决定投递时）AUR**。任何一步失败都停在上一步，
   EL7–10 与 Debian 10+；AppImage 内层二进制保持 Debian 10（glibc 2.28）基线。源码构建保留
   运行期 `dlopen` 系统库的兼容路径（AUR 包即此路径，需 `onnxruntime-cpu` optdepends）。
 
-## 三、可选源码包 / 调试包
+## 三、源码包 / 调试包（默认产出）
+
+一键构建默认产出 DEB/RPM 的源码包与调试包，无需额外选项；不需要时用 `--without-source` / `--without-debuginfo` 关闭：
 
 ```bash
-# 只追加源码包
-./scripts/build/launch-auto-build.sh -v 26.4.1.0 --with-source
+# 默认即产出源码包与调试包
+./scripts/build/launch-auto-build.sh -v 26.4.1.0
 
-# 只追加调试包
-./scripts/build/launch-auto-build.sh -v 26.4.1.0 --with-debuginfo
+# 不产出源码包
+./scripts/build/launch-auto-build.sh -v 26.4.1.0 --without-source
 
-# 两者都追加
-./scripts/build/launch-auto-build.sh -v 26.4.1.0 --with-source --with-debuginfo
+# 不产出调试包
+./scripts/build/launch-auto-build.sh -v 26.4.1.0 --without-debuginfo
+
+# 两者都不产出
+./scripts/build/launch-auto-build.sh -v 26.4.1.0 --without-source --without-debuginfo
 ```
 
-| 选项 | DEB | RPM |
+| 类型 | DEB | RPM |
 | --- | --- | --- |
-| `--with-source` | `build/deb/source/*.dsc`、`*.orig.tar.gz`、`*.debian.tar.xz` | `build/rpm/source/*.src.rpm`（单份 EL 中立，不含 ONNX） |
-| `--with-debuginfo` | `build/deb/amd64/*-dbgsym_*.deb` | `build/rpm/el<N>/x86_64/*-debuginfo-*.rpm`、`*-debugsource-*.rpm` |
+| 源码包（默认产出） | `build/deb/source/*.dsc`、`*.orig.tar.gz`、`*.debian.tar.xz` | `build/rpm/source/*.src.rpm`（单份 EL 中立，不含 ONNX） |
+| 调试包（默认产出） | `build/deb/amd64/*-dbgsym_*.deb` | `build/rpm/el<N>/x86_64/*-debuginfo-*.rpm`、`*-debugsource-*.rpm` |
+
+底层 `build-deb.sh` / `build-rpm.sh` 的选项名仍是 `--with-source` / `--with-debuginfo`（底层默认关闭）；一键脚本默认开启，仅在传入 `--without-*` 时不向下传递。
 
 说明：
 
@@ -160,8 +167,10 @@ rpm -qpl /pkg/*.rpm | grep 'usr/bin/ter-music'   # 必须是符号链接
 
 ### 4. AUR（只验收，不投递）
 
+在 Arch 环境（容器或宿主）按仓库 `PKGBUILD` 配方直接构建验收（无专用一键脚本）：
+
 ```bash
-./scripts/build/build-aur.sh -v 26.4.1.0
+makepkg
 ```
 
 成功标准：
@@ -221,7 +230,7 @@ ldconfig -p | grep onnxruntime || echo 'OK：容器内没有系统 ONNX Runtime'
    三语 README、`docs/RELEASE.md`、API 文档、`debian/copyright` 完成并与代码事实一致。
 3. [ ] **提交**（captain）：按仓库规矩建临时分支提交、merge 到 `testing` 保留痕迹；不合 master。
 4. [ ] **构建**（build-release）：从最终提交执行 `./scripts/build/launch-auto-build.sh -v 26.4.1.0
-   -t deb,rpm,appimage,aur`（需要源码/调试包时另加选项）；记录 `build/release/` 清单、大小与
+   -t deb,rpm,appimage`（源码包与调试包默认产出，无需额外选项）；记录 `build/release/` 清单、大小与
    SHA-256。
 5. [ ] `scripts/test/check-package-identity.sh` 通过。
 6. [ ] `scripts/test/package-layout-check.sh` 通过（无构建工具的机器可用
@@ -239,7 +248,7 @@ ldconfig -p | grep onnxruntime || echo 'OK：容器内没有系统 ONNX Runtime'
 14. [ ] **上传 GitHub Release**：人工上传 `build/release/` 中的 DEB/RPM/AppImage 与 AUR 包
     （AUR 包也可只作附件），附 `docs/RELEASE_NOTES_26.4.1.0.md` 内容；不包含 UAB/layer。
 15. [ ] **AUR 投递**（仅在决定投递时）：把 `_commit` 改为最终发布提交（tag 指向的提交）→
-    Arch 容器内 `makepkg --printsrcinfo > .SRCINFO` → `./scripts/build/build-aur.sh -v 26.4.1.0`
+    Arch 环境内 `makepkg --printsrcinfo > .SRCINFO` → `makepkg` 完成
     最后一次本地验收 → 推送 `PKGBUILD`/`.SRCINFO` 到 AUR 仓库。
 16. [ ] **收尾**：确认 `build/release/` 与 GitHub Release 资产一致；在发布记录中写明版本、
     tag、资产 SHA-256、UAB 缓发原因与 AUR 状态。
@@ -259,7 +268,7 @@ ldconfig -p | grep onnxruntime || echo 'OK：容器内没有系统 ONNX Runtime'
 
 1. 更新 `PKGBUILD` 的 `pkgver` 与 `_commit`（必须是最终发布提交）；
 2. 在 Arch 容器或本机执行 `makepkg --printsrcinfo > .SRCINFO`；
-3. 运行 `./scripts/build/build-aur.sh -v <V>` 完成最后一次本地验收；
+3. 在 Arch 环境按 `PKGBUILD` 配方运行 `makepkg` 完成最后一次本地验收；
 4. 再把 `PKGBUILD`/`.SRCINFO` 推送到 AUR 仓库。
 
 tag 不是构建的前置条件；如果发布方决定打 tag，应在验收通过后进行，并与 `_commit` 指向的提交

@@ -136,9 +136,58 @@ pkg_check_modules(AVUTIL REQUIRED libavutil)
 pkg_check_modules(AVFILTER REQUIRED libavfilter)
 pkg_check_modules(SWSCALE REQUIRED libswscale)
 if(STATIC_LINKING)
+    # pkg-config 只给出裸库名（-lavcodec）和 -L 目录，链接器不会默认搜索
+    # 非标准 prefix（UAB 的 /project/ter-music/.ffmpeg-static/lib），此前靠
+    # 静态库恰好在 /usr/local/lib 才侥幸成功。这里把六个 FFmpeg 静态库解析成
+    # 绝对路径：不引入 link_directories（它会额外写入 -Wl,-rpath,<build dir>），
+    # 也不依赖较新 CMake 的 IMPORTED_TARGET/LINK_LIBRARIES 变量，兼容 EL7 cmake3。
+    # CMAKE_FIND_LIBRARY_SUFFIXES 此刻仍优先 .a，deb/rpm/appimage 的 /usr/local/lib
+    # 同样能解析到 .a，三条已成功的链不回归。
+    set(_TM_FFMPEG_LIB_DIRS)
+    foreach(_prefix AVCODEC AVFORMAT SWRESAMPLE AVUTIL AVFILTER SWSCALE)
+        list(APPEND _TM_FFMPEG_LIB_DIRS ${${_prefix}_LIBRARY_DIRS})
+    endforeach()
+    if(_TM_FFMPEG_LIB_DIRS)
+        list(REMOVE_DUPLICATES _TM_FFMPEG_LIB_DIRS)
+    endif()
+    set(TM_FFMPEG_STATIC_LIBS)
+    # 静态链接按“使用者在前、被依赖者在后”排序：avformat/avfilter 引用 avcodec
+    # 的解析符号，swscale/swresample 依赖 avutil；顺序错误会留下 undefined
+    # reference。此顺序经宿主实测可零错误链接（el7/uab 同一套 GNU ld）。
+    foreach(_lib avformat avfilter avcodec swscale swresample avutil)
+        string(TOUPPER "${_lib}" _tm_lib_upper)
+        unset(_TM_FFMPEG_${_tm_lib_upper}_LIBRARY CACHE)
+        find_library(_TM_FFMPEG_${_tm_lib_upper}_LIBRARY
+            NAMES ${_lib}
+            HINTS ${_TM_FFMPEG_LIB_DIRS}
+            NO_DEFAULT_PATH)
+        if(NOT _TM_FFMPEG_${_tm_lib_upper}_LIBRARY)
+            message(FATAL_ERROR
+                "STATIC_LINKING=ON 但找不到静态库 lib${_lib}.a（搜索目录："
+                "${_TM_FFMPEG_LIB_DIRS}）；请确认 FFmpeg 静态库已安装到 pkg-config "
+                "报告的 libdir。")
+        endif()
+        list(APPEND TM_FFMPEG_STATIC_LIBS "${_TM_FFMPEG_${_tm_lib_upper}_LIBRARY}")
+    endforeach()
     unset(ENV{PKG_CONFIG_ARGN})
     set(CMAKE_FIND_LIBRARY_SUFFIXES "${_saved_find_library_suffixes}")
     unset(_saved_find_library_suffixes)
+endif()
+
+# 主链接列表：STATIC_LINKING 时用已解析的绝对路径替代六个裸库名，同时保留
+# pkg-config --static 给出的 m/pthread/atomic 等传递依赖；非静态时保持原样。
+if(STATIC_LINKING)
+    set(TM_FFMPEG_LINK_LIBS
+        ${TM_FFMPEG_STATIC_LIBS}
+        ${AVCODEC_LIBRARIES} ${AVFORMAT_LIBRARIES} ${SWRESAMPLE_LIBRARIES}
+        ${AVUTIL_LIBRARIES} ${AVFILTER_LIBRARIES} ${SWSCALE_LIBRARIES})
+    foreach(_lib avcodec avformat swresample avutil avfilter swscale)
+        list(REMOVE_ITEM TM_FFMPEG_LINK_LIBS ${_lib})
+    endforeach()
+else()
+    set(TM_FFMPEG_LINK_LIBS
+        ${AVCODEC_LIBRARIES} ${AVFORMAT_LIBRARIES} ${SWRESAMPLE_LIBRARIES}
+        ${AVUTIL_LIBRARIES} ${AVFILTER_LIBRARIES} ${SWSCALE_LIBRARIES})
 endif()
 pkg_check_modules(PNG REQUIRED libpng)
 pkg_check_modules(JPEG REQUIRED libjpeg)
@@ -384,12 +433,7 @@ if(TER_MUSIC_ORT_STATIC_ENABLED)
 endif()
 
 target_link_libraries(${PROJECT_NAME}
-    ${AVCODEC_LIBRARIES}
-    ${AVFORMAT_LIBRARIES}
-    ${SWRESAMPLE_LIBRARIES}
-    ${AVUTIL_LIBRARIES}
-    ${AVFILTER_LIBRARIES}
-    ${SWSCALE_LIBRARIES}
+    ${TM_FFMPEG_LINK_LIBS}
     ${PNG_LIBRARIES}
     ${JPEG_LIBRARIES}
     ${NCURSESW_LIBRARY}

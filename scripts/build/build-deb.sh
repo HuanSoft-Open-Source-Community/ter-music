@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Debian 10 容器构建 DEB：仅 FFmpeg 静态；libxml2 运行期 dlopen。
+# Debian 10 容器构建 DEB：FFmpeg + ONNX Runtime 静态；libxml2 运行期 dlopen。
 # 默认只出二进制 deb；--with-source / --with-debuginfo 按需追加。
 
 set -euo pipefail

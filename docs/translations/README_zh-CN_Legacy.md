@@ -111,7 +111,7 @@ make -j"$(nproc)"
 sudo make install   # 可择
 ```
 
-可执行在`build/ter-music`（于营构之舍则`./ter-music`）。本地产物：DEB一（Debian 10–13 / Ubuntu 20.04–26.04）、RPM四（EL7–10）、AppImage一（glibc 2.28）、AUR一；Linyaps之UAB與layer本次不發（俟上游 ll-box 之修釋出而後發）；DEB/RPM之源码包与调试包为可择。见 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。與 `--with-source` 時，RPM 之源包惟一份 EL 中立 `build/rpm/source/*.src.rpm`（可於 EL7–10 分重建），不含 ONNX 之型——每重建於營構之際下載、校驗而注入之；二進制 RPM 仍內置已校之型。今已於 EL7/8/9/10 四容器實測之（VERSION=26.4.1.0）：中立源包惟一份，名無 `.elN`，以 `rpm2cpio | cpio -t` 驗其中無 `.onnx`；不傳 `--define _version`，逕於四容器 `rpmbuild --rebuild`，皆 exit 0，主包 Release 實測為 `1.el7`/`1.el8`/`1.el9`/`1.el10`，重建之型 29,704,436 字節、SHA-256 `e02220e8…94aadc`。Koji/Copr 之屬校 SRPM 之 Release 與重建之 NVR，或拒中立源包，此外部系統之限也，本輪未實測。
+可执行在`build/ter-music`（于营构之舍则`./ter-music`）。本地产物：DEB一（Debian 10–13 / Ubuntu 20.04–26.04）、RPM四（EL7–10）、AppImage一（glibc 2.28）、AUR一；Linyaps之UAB與layer本次不發（俟上游 ll-box 之修釋出而後發）；DEB/RPM之源码包与调试包默认产出（以 `--without-source` / `--without-debuginfo` 闭之）。见 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。RPM 之源包（默认产出，以 `--without-source` 闭之）惟一份 EL 中立 `build/rpm/source/*.src.rpm`（可於 EL7–10 分重建），不含 ONNX 之型——每重建於營構之際下載、校驗而注入之；二進制 RPM 仍內置已校之型。今已於 EL7/8/9/10 四容器實測之（VERSION=26.4.1.0）：中立源包惟一份，名無 `.elN`，以 `rpm2cpio | cpio -t` 驗其中無 `.onnx`；不傳 `--define _version`，逕於四容器 `rpmbuild --rebuild`，皆 exit 0，主包 Release 實測為 `1.el7`/`1.el8`/`1.el9`/`1.el10`，重建之型 29,704,436 字節、SHA-256 `e02220e8…94aadc`。Koji/Copr 之屬校 SRPM 之 Release 與重建之 NVR，或拒中立源包，此外部系統之限也，本輪未實測。
 
 未顯傳 `-DCMAKE_INSTALL_PREFIX` 者，默之前綴為玲瓏之局 `/opt/apps/cn.org.huansoft.ter-music/files`，故 `sudo make install` 置於 `/opt` 之下（顯傳之前綴，如 `/usr`，則尊之）。發布之包皆用此局；deb、rpm、AUR 與 AppImage 惟於 `/usr` 之下置符鏈（Linyaps 裝於其容器之內）。見 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。
 

@@ -21,8 +21,8 @@ the PKGBUILD `pkgver`, `debian/changelog` and the RPM spec default; the packagin
 | AUR | 1 | `build/aur/x86_64/cn.org.huansoft.ter-music-26.4.1.0-1-x86_64.pkg.tar.zst` | Built and installed for acceptance only; **not submitted** to AUR in this release |
 | UAB + layer | — | — | **Deferred, not part of this release** (see below) |
 
-DEB/RPM source packages and debuginfo packages are optional and are only produced with
-`--with-source` / `--with-debuginfo`.
+DEB/RPM source packages and debuginfo packages are produced by default and can be disabled with
+`--without-source` / `--without-debuginfo`.
 
 All packages install real files under `/opt/apps/cn.org.huansoft.ter-music/files` and only six
 symlinks under `/usr` (`/usr/bin/ter-music`, the desktop file and four icons). The DEB package
@@ -156,8 +156,8 @@ files.
   `util/xml_compat.c` `dlopen`s `libxml2.so.2` or `.so.16` at run time, so one binary runs on old
   and new distributions. libcurl remains a hard build dependency; SMB needs `smbclient` at run
   time.
-- Packaging is five packaging scripts (`build-deb.sh`, `build-rpm.sh`, `build-appimage.sh`,
-  `build-aur.sh`, `build-linyaps.sh`) plus `launch-auto-build.sh`; helper scripts such as
+- Packaging is four packaging scripts (`build-deb.sh`, `build-rpm.sh`, `build-appimage.sh`,
+  `build-linyaps.sh`) plus `launch-auto-build.sh`; helper scripts such as
   `build-onnxruntime-static.sh` are build dependencies, not package types. The portable builder,
   the RPM-conversion path and the old six-builder set are gone; `-v/--version` is mandatory, there
   is no `detect_version` fallback, and four-component versions are accepted instead of being
@@ -266,7 +266,8 @@ readelf -V  ./opt/apps/cn.org.huansoft.ter-music/files/bin/ter-music | grep -oE 
 ### AUR (acceptance only, not submitted)
 
 ```bash
-./scripts/build/build-aur.sh -v 26.4.1.0
+# In an Arch environment with base-devel, build from the repo's PKGBUILD recipe
+makepkg
 # makepkg output installed with pacman -U; ter-music version; .SRCINFO matches
 # makepkg --printsrcinfo
 ```
