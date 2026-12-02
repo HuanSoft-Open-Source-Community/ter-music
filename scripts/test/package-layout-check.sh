@@ -189,7 +189,7 @@ static_checks() {
         "build-linyaps.sh 把模型复制进 linyaps staging"
 
     local s
-    for s in build-deb build-rpm build-linyaps build-appimage build-aur launch-auto-build; do
+    for s in build-deb build-rpm build-linyaps build-appimage launch-auto-build; do
         has_grep "scripts/build/${s}.sh" 'tm_ensure_model' \
             "scripts/build/${s}.sh 调用 tm_ensure_model"
     done
@@ -223,14 +223,8 @@ static_checks() {
     else
         ok "build-rpm.sh 不把模型复制进 rpm staging（src.rpm 不含 .onnx）"
     fi
-    # t4 起 AUR 验收改为真实 git source 构建：模型预置到 makepkg 的 SRCDEST
-    # （makepkg 仍按 sha256sums 校验），不再预置到工作树 staging 的 $srcdir。
-    has_grep "scripts/build/build-aur.sh" 'cp -f -- "\$TM_MODEL_PATH" "\${SRCDEST}/\${TM_MODEL_NAME}"' \
-        "build-aur.sh 把模型预置到 makepkg 的 SRCDEST（真实 source 构建）"
-
     local dockerfile
-    for dockerfile in scripts/docker/Dockerfile.debian10 scripts/docker/Dockerfile.rpm \
-                      scripts/docker/Dockerfile.aur; do
+    for dockerfile in scripts/docker/Dockerfile.debian10 scripts/docker/Dockerfile.rpm; do
         has_grep "$dockerfile" 'aria2' "${dockerfile} 安装 aria2（构建期下载模型）"
     done
 

@@ -16,10 +16,9 @@
 | RPM | EL7/8/9/10 容器，各一个，仅 FFmpeg 静态 | `build/rpm/el<N>/x86_64/*.rpm` |
 | AppImage | Debian 10 容器，glibc 2.28 基线 | `build/appimage/x86_64/*.AppImage` |
 | Linyaps | 宿主 `ll-builder` 原生构建 | `build/linyaps/x86_64/*.uab` 与 `*.layer` |
-| AUR | Arch 容器内 `makepkg` + 安装验收 | `build/aur/x86_64/*.pkg.tar.zst` |
 
 > 26.4.1.0 发布**不包含** Linyaps UAB/layer（等上游 ll-box 修复释出后再发，见
-> [RELEASE.md](RELEASE.md) 第六节）；发布构建请显式传 `-t deb,rpm,appimage,aur`。
+> [RELEASE.md](RELEASE.md) 第六节）；发布构建请显式传 `-t deb,rpm,appimage`。
 
 常用选项：
 
@@ -30,14 +29,14 @@
 # 只构建部分 EL
 ./scripts/build/launch-auto-build.sh -v 26.4.1.0 -t rpm --rpm-el 8,9
 
-# 追加 DEB/RPM 源码包与调试包
-./scripts/build/launch-auto-build.sh -v 26.4.1.0 --with-source --with-debuginfo
+# DEB/RPM 源码包与调试包默认产出；不需要时关闭
+./scripts/build/launch-auto-build.sh -v 26.4.1.0 --without-source --without-debuginfo
 
 # 强制重建 Docker 镜像
 ./scripts/build/launch-auto-build.sh -v 26.4.1.0 --rebuild-images
 ```
 
-默认不产出任何源码包或调试包；只有显式传入 `--with-source` / `--with-debuginfo` 才会追加，且只对 DEB/RPM 生效。
+DEB/RPM 源码包与调试包默认产出；不需要时传入 `--without-source` / `--without-debuginfo` 关闭（底层 `build-deb.sh` / `build-rpm.sh` 仍用 `--with-source` / `--with-debuginfo`，由一键脚本按默认值转发）。
 
 ## 1. 版本与构建约定
 
@@ -68,7 +67,7 @@
 - 缓存：`.tmp/models/UVR_MDXNET_3_9662.onnx`（`TER_MUSIC_MODEL_CACHE_DIR` / `TER_MUSIC_MODEL_URL` 可覆盖，供离线镜像或测试）；命中且大小 `29704436` B、SHA-256 `e02220e8…aadc` 才复用。
 - 下载：`aria2c` 优先（构建镜像内已装），失败或缺失回退 `curl`/`wget`；写 `${cache}.part.$$`，校验通过后原子改名；坏缓存先丢弃，下载内容错误（大小或 SHA-256 不符）拒绝且不留 `.part`；网络失败给出可读错误并返回非 0；`flock` 串行化并发构建。
 - 注入：`cmake -DTER_MUSIC_BUNDLED_MODEL=<onnx>`；CMake 再次校验存在性、大小与整文件 SHA-256，不符直接 `FATAL_ERROR`，通过后安装为 `<prefix>/share/ter-music/models/uvr-mdxnet-3-9662.onnx`（重命名为小写），并安装 `resources/models/NOTICE.md`。
-- 五条链：`scripts/build/build-{deb,rpm,aur,appimage,linyaps}.sh` 均先 `tm_ensure_model`；`debian/rules`（env 优先，源码树 `.tm-bundled-model/` 回退，缺模型 `$(error)`）、rpm spec（在 `%prep` 调 `tm_stage_bundled_model` 构建期注入，见 §3）、`PKGBUILD`（`source` + `sha256sums`）、`build-appimage.sh`、`linglong/linglong.yaml.in` 各自传参。
+- `scripts/build/build-{deb,rpm,appimage,linyaps}.sh` 四条链均先 `tm_ensure_model`；`debian/rules`（env 优先，源码树 `.tm-bundled-model/` 回退，缺模型 `$(error)`）、rpm spec（在 `%prep` 调 `tm_stage_bundled_model` 构建期注入，见 §3）、AUR 的 `PKGBUILD`（`source` + `sha256sums`）、`build-appimage.sh`、`linglong/linglong.yaml.in` 各自传参。
 - 未注入时 CMake 只 WARNING、不装占位模型：源码构建的 `make install` 产物不含模型，运行期提示“内置模型缺失”并播原声。
 - `*.onnx` 与 `/.tmp/models/` 均在 `.gitignore`；`aria2` 只在构建镜像里，不新增运行时依赖。
 - DEB 源码包会包含 staging 里的 `.tm-bundled-model/`（体积约 +28 MB），无外部缓存也能重建；RPM 的 EL 中立 src.rpm 不含 `.onnx`，模型改在 `%prep` 构建期下载 + 校验后注入（见 §3）。
@@ -234,13 +233,15 @@ ll-cli run cn.org.huansoft.ter-music -- ter-music version
 
 ## 6. AUR（Arch 容器验收，不投递）
 
+在 Arch 环境（容器或宿主）中按仓库 `PKGBUILD` 配方直接构建验收（无专用一键脚本）：
+
 ```bash
-./scripts/build/build-aur.sh -v 26.4.1.0
+makepkg
 ```
 
-- 在 Arch 容器内以 `builder` 用户执行 `makepkg`，再用 root 执行 `pacman -U` 安装验收。
+- 在 Arch 环境中以普通用户执行 `makepkg`，再用 root 执行 `pacman -U` 安装验收。
 - `PKGBUILD` 的 `source` 含模型官方 URL 与 `sha256sums`（正式 `makepkg` 会下载并校验），`build()` 传 `-DTER_MUSIC_BUNDLED_MODEL="$srcdir/$_model"`；`package()` 装 opt 实体 + 6 条相对链接。
-- 本地验收使用 `--noextract` 直接使用暂存源码，模型复用 `.tmp/models` 缓存，不依赖网络或 git tag。
+- 本地验收可把校验过的缓存文件预置到 `makepkg` 的 `SRCDEST` 复用（`makepkg` 仍按 `sha256sums` 再校验一次）；源码来自固定 commit，不依赖 git tag。
 - `PKGBUILD` 的源码是固定 commit（`_commit=...`），不是 tag。
 - 构建后会检查仓库里的 `.SRCINFO` 是否与 `makepkg --printsrcinfo` 一致；不一致即失败。
 - 本轮**不投递 AUR、不创建 git tag**。
@@ -254,7 +255,7 @@ ll-cli run cn.org.huansoft.ter-music -- ter-music version
 | `debian:10` | DEB + AppImage | 阿里 `debian-archive`（归档） |
 | `centos:7` | RPM EL7 | 阿里 `centos-vault/7.9.2009` + 阿里 EPEL 7 + 阿里 SCLo（归档） |
 | `rockylinux:8/9/10` | RPM EL8/9/10 | USTC `rocky` |
-| `archlinux:latest` | AUR | USTC `archlinux` |
+| `archlinux:latest` | AUR 验收（CI/宿主直接拉取官方镜像，无专用 Dockerfile；配方见 `PKGBUILD`） | Docker Hub 官方 |
 | `ubuntu:26.04` | 仅验收 | USTC `ubuntu` |
 
 宿主缓存统一放在 `.cache/`，多个镜像并行构建时同一份资源只下载一次（`flock` 串行下载，校验通过后原子替换）：
@@ -269,7 +270,7 @@ ll-cli run cn.org.huansoft.ter-music -- ter-music version
 
 镜像构建只 `COPY` 上述已校验文件，容器内不再联网下载；只有 `--rebuild-image` 才会重建镜像层。AppImage 固定用 `--comp zstd`：新版 type2 runtime 只内建 zlib/zstd 解压支持，用 xz 打包会解包失败。
 
-三个 Docker 镜像（`Dockerfile.debian10`/`.rpm`/`.aur`）都安装 `aria2` 作为构建期模型下载器；EL8+ 的 aria2 位于 EPEL，先装 `epel-release` 再装 aria2，失败仅告警并由 `tm_ensure_model` 回退 `curl`（镜像里已显式安装 curl）。`aria2` 不是运行时依赖。
+两个 Docker 镜像（`Dockerfile.debian10`/`.rpm`）都安装 `aria2` 作为构建期模型下载器；EL8+ 的 aria2 位于 EPEL，先装 `epel-release` 再装 aria2，失败仅告警并由 `tm_ensure_model` 回退 `curl`（镜像里已显式安装 curl）。`aria2` 不是运行时依赖。
 
 ## 8. 构建依赖
 

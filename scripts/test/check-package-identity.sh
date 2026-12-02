@@ -64,7 +64,7 @@ except OSError:
 check_eq "$APP_ID" ".SRCINFO pkgname" "$SRCINFO_PKGNAME"
 check_eq "$APP_ID" "rpm spec Name" "$(grep1 rpm/cn.org.huansoft.ter-music.spec '^Name:\s*(.+)$')"
 check_eq "$APP_ID" "linglong.yaml.in package.id" "$(grep1 linglong/linglong.yaml.in '^\s*id:\s*(.+)$')"
-for f in build-deb build-rpm build-aur; do
+for f in build-deb build-rpm; do
     check_eq "$APP_ID" "scripts/build/$f.sh PACKAGE_NAME" \
         "$(grep1 "scripts/build/$f.sh" '^PACKAGE_NAME="([^"]+)"')"
 done
@@ -107,7 +107,7 @@ grep -q 'set(TER_MUSIC_VERSION' CMakeLists.txt \
 grep -q '#ifndef APP_VERSION' "$INC_ROOT/types.h" \
     && ok "types.h 允许 APP_VERSION 被编译定义覆盖" \
     || bad "types.h 没有 #ifndef APP_VERSION"
-for f in build-deb build-rpm build-appimage build-linyaps build-aur; do
+for f in build-deb build-rpm build-appimage build-linyaps; do
     if grep -q 'tm_normalize_version_or_die' "scripts/build/$f.sh"; then
         ok "scripts/build/$f.sh 强制 -v"
     else
@@ -279,7 +279,7 @@ grep -q 'UVR_MDXNET_3_9662.onnx' resources/models/NOTICE.md \
     && ok "NOTICE.md 记录上游模型文件名" || bad "NOTICE.md 缺少上游文件名"
 grep -q 'TRvlvr/model_repo' scripts/build/common.sh \
     && ok "common.sh 记录模型官方 URL" || bad "common.sh 缺少模型官方 URL"
-for f in build-deb build-rpm build-linyaps build-appimage build-aur; do
+for f in build-deb build-rpm build-linyaps build-appimage; do
     if grep -q 'tm_ensure_model' "scripts/build/$f.sh"; then
         ok "scripts/build/$f.sh 调用 tm_ensure_model"
     else
@@ -303,7 +303,7 @@ grep -q '\.tm-bundled-model' rpm/cn.org.huansoft.ter-music.spec \
 grep -q 'bundled-model' linglong/linglong.yaml.in \
     && ok "linglong.yaml.in 从源码树 bundled-model 注入模型" \
     || bad "linglong.yaml.in 缺少 bundled-model 注入"
-for f in scripts/docker/Dockerfile.debian10 scripts/docker/Dockerfile.rpm scripts/docker/Dockerfile.aur; do
+for f in scripts/docker/Dockerfile.debian10 scripts/docker/Dockerfile.rpm; do
     if grep -q 'aria2' "$f"; then
         ok "$f 安装 aria2（构建期下载模型）"
     else

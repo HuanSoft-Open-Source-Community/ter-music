@@ -2,6 +2,10 @@
 #
 # 宿主原生调用 ll-builder 构建 Linyaps：UAB + layer 双产物。
 # 不走 Docker；容器化由 ll-builder/ll-box 自己提供。
+#
+# 产物目标兼容矩阵：FFmpeg 静态链接（版本取 common.sh 的 TM_FFMPEG_VERSION，
+# 与 deb/rpm/AppImage 同一份缓存源码），消除 ELF 版本相关的 libav* soname 依赖；
+# ONNX Runtime 不静态链接——UAB 源构建走系统库运行期 dlopen（卡拉 OK 可选能力）。
 
 set -euo pipefail
 
@@ -178,7 +182,16 @@ mkdir -p "${PROJECT_ROOT}/${PROJECT_NAME}/bundled-model"
 cp -f -- "$TM_MODEL_PATH" "${PROJECT_ROOT}/${PROJECT_NAME}/bundled-model/${TM_MODEL_NAME}"
 tm_log_info "bundled karaoke model staged: ${PROJECT_ROOT}/${PROJECT_NAME}/bundled-model/${TM_MODEL_NAME}"
 
+# 静态 FFmpeg 源码：与 deb/rpm/AppImage 共用 common.sh 的 TM_FFMPEG_VERSION 缓存
+# tarball。ll-builder 只把 sources 里的源码目录拷进构建容器，所以同样把它放进
+# 这次 staging 的源码树，让 build 段在容器内离线编译静态 FFmpeg（不依赖容器联网）。
+tm_ensure_ffmpeg_source || exit 1
+cp -f -- "$TM_FFMPEG_SOURCE" \
+    "${PROJECT_ROOT}/${PROJECT_NAME}/ffmpeg-${TM_FFMPEG_VERSION}.tar.gz"
+tm_log_info "static FFmpeg source staged: ffmpeg-${TM_FFMPEG_VERSION}.tar.gz"
+
 sed -e "s/@VERSION@/${VERSION}/g" -e "s/@ARCH@/${ARCH}/g" \
+    -e "s/@FFMPEG_VERSION@/${TM_FFMPEG_VERSION}/g" \
     "${REPO_ROOT}/linglong/linglong.yaml.in" > "${PROJECT_ROOT}/linglong.yaml"
 
 cd "$PROJECT_ROOT"

@@ -247,8 +247,8 @@ cn.org.huansoft.ter-music (26.4.1.0-1) unstable; urgency=medium
     new distributions. Libcurl remains a hard build dependency and SMB needs
     the smbclient runtime program.
 
-  * Build and release tooling cleanup. Packaging is now five packaging
-    scripts (build-deb.sh, build-rpm.sh, build-appimage.sh, build-aur.sh,
+  * Build and release tooling cleanup. Packaging is now four packaging
+    scripts (build-deb.sh, build-rpm.sh, build-appimage.sh,
     build-linyaps.sh) plus launch-auto-build.sh; the portable builder, the
     RPM-conversion path and the old six-builder set are gone, and the
     ONNX Runtime static-library helper (build-onnxruntime-static.sh) is a
@@ -256,8 +256,9 @@ cn.org.huansoft.ter-music (26.4.1.0-1) unstable; urgency=medium
     explicit -v/--version: there is no detect_version fallback reading
     APP_VERSION or a git tag, and four-component versions such as 26.4.1.0
     are accepted instead of being truncated to 26.4.1. The
-    source package, if requested with --with-source, carries the model so it
-    rebuilds offline; DEB/RPM source and debuginfo packages stay optional.
+    source package carries the model so it rebuilds offline; DEB/RPM source and
+    debuginfo packages are now produced by default and can be turned off with
+    --without-source/--without-debuginfo.
 
   * Rolling release versioning. The version scheme is <yy>.<q>.<x>.<y> (year,
     quarter, line, fix), so this release is 26.4.1.0 and the Debian version

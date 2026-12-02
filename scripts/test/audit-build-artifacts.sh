@@ -94,6 +94,36 @@ needed_forbidden() { # $1=ELF 输出命中 libav*/libxml2 的项
     needed_libs "$1" | grep -E 'libav|libxml2' || true
 }
 
+# 将包内 usr/bin/ter-music（可能是软链）解析为解包根内的真实文件并回显路径。
+# 绝对软链把解包根当作 "/"（deb 的 /opt/... 软链在宿主上本身是断链）；
+# 相对软链的 .. 不越出解包根，兼容 AppImage 的 ../../../opt/... 布局。
+resolve_pkg_binary() { # $1=解包根 $2=usr/bin/ter-music 路径
+    local root="$1" link="$2" target cur part
+    local -a parts
+    if [ -f "$link" ] && [ ! -L "$link" ]; then
+        printf '%s\n' "$link"
+        return 0
+    fi
+    [ -L "$link" ] || return 1
+    target="$(readlink "$link")" || return 1
+    if [[ "$target" == /* ]]; then
+        cur="$root"
+        target="${target#/}"
+    else
+        cur="$(dirname "$link")"
+    fi
+    IFS='/' read -r -a parts <<< "$target"
+    for part in "${parts[@]}"; do
+        case "$part" in
+            ''|.) continue ;;
+            ..) [ "$cur" = "$root" ] || cur="$(dirname "$cur")" ;;
+            *) cur="${cur}/${part}" ;;
+        esac
+    done
+    [ -f "$cur" ] || return 1
+    printf '%s\n' "$cur"
+}
+
 record_version() { # $1=来源 $2=版本
     local v
     v="$(norm_ver "$2")"
@@ -179,7 +209,7 @@ audit_deb() {
     fi
     have dpkg-deb || { skip "DEB：宿主机缺少 dpkg-deb，无法解包检查"; return 0; }
 
-    local deb name pkg ver arch depends size extract bin needed glibc forbidden
+    local deb name pkg ver arch depends size extract bin binary needed glibc forbidden
     for deb in "${bins[@]}"; do
         name="$(basename "$deb")"
         info "契约：$name"
@@ -219,23 +249,24 @@ audit_deb() {
             continue
         fi
         bin="$extract/usr/bin/ter-music"
-        if [ -f "$bin" ]; then
-            pass "解包后存在 usr/bin/ter-music"
+        binary="$(resolve_pkg_binary "$extract" "$bin")" || binary=""
+        if [ -n "$binary" ]; then
+            pass "解包后存在 usr/bin/ter-music（软链/真实文件，目标二进制存在）"
         else
-            fail "解包后缺少 usr/bin/ter-music"
+            fail "解包后缺少 usr/bin/ter-music 或其软链目标文件"
             continue
         fi
 
-        forbidden="$(needed_forbidden "$bin")"
+        forbidden="$(needed_forbidden "$binary")"
         if [ -z "$forbidden" ]; then
             pass "DT_NEEDED 无 libav*/libxml2"
         else
             fail "DT_NEEDED 含禁止依赖：$(printf '%s' "$forbidden" | tr '\n' ' ')"
         fi
-        needed="$(needed_libs "$bin" | tr '\n' ' ')"
+        needed="$(needed_libs "$binary" | tr '\n' ' ')"
         info "DT_NEEDED：${needed:-<空>}"
 
-        glibc="$(max_glibc "$bin")"
+        glibc="$(max_glibc "$binary")"
         if [ -z "$glibc" ]; then
             fail "无法从 readelf --version-info 提取 GLIBC 版本"
         elif version_le "$glibc" "$GLIBC_CEILING"; then
@@ -321,7 +352,7 @@ audit_rpm() {
         return 0
     fi
 
-    local name file main size el backend ver arch requires forbidden extract bin
+    local name file main size el backend ver arch requires forbidden extract bin binary
     local -a rpms=()
     for d in "${el_dirs[@]}"; do
         el="$(basename "$(dirname "$d")")"
@@ -386,13 +417,14 @@ audit_rpm() {
             continue
         fi
         bin="$extract/usr/bin/ter-music"
-        if [ -f "$bin" ]; then
-            pass "RPM el${el} 含 usr/bin/ter-music"
+        binary="$(resolve_pkg_binary "$extract" "$bin")" || binary=""
+        if [ -n "$binary" ]; then
+            pass "RPM el${el} 含 usr/bin/ter-music（软链/真实文件，目标二进制存在）"
         else
-            fail "RPM el${el} 缺少 usr/bin/ter-music"
+            fail "RPM el${el} 缺少 usr/bin/ter-music 或其软链目标文件"
             continue
         fi
-        forbidden="$(needed_forbidden "$bin")"
+        forbidden="$(needed_forbidden "$binary")"
         if [ -z "$forbidden" ]; then
             pass "RPM el${el} 二进制 DT_NEEDED 无 libav*/libxml2"
         else
@@ -456,7 +488,7 @@ audit_appimage() {
         return 0
     fi
 
-    local name size root out ver
+    local name size root out ver libxml2 bin binary
     for app in "${apps[@]}"; do
         name="$(basename "$app")"
         info "契约：$name"
@@ -484,19 +516,27 @@ audit_appimage() {
         if [ -x "$root/AppRun" ]; then pass "AppRun 可执行"
         else fail "AppRun 不存在或不可执行"; fi
 
-        if [ -f "$root/usr/lib/libxml2.so.2" ]; then pass "usr/lib/libxml2.so.2 存在"
-        else fail "usr/lib 缺少 libxml2.so.2"; fi
+        libxml2="$root/opt/apps/cn.org.huansoft.ter-music/files/lib/libxml2.so.2"
+        if [ -f "$libxml2" ]; then
+            pass "opt/apps/cn.org.huansoft.ter-music/files/lib/libxml2.so.2 存在"
+        elif [ -f "$root/usr/lib/libxml2.so.2" ]; then
+            pass "usr/lib/libxml2.so.2 存在（旧布局兼容）"
+        else
+            fail "缺少 libxml2.so.2（新 /opt 布局与旧 usr/lib 均不存在）"
+        fi
 
         out="$(find "$root/usr/lib" -maxdepth 1 -type f -name 'libav*.so*' 2>/dev/null)"
         if [ -z "$out" ]; then pass "usr/lib 无 libav*.so*"
         else fail "usr/lib 混入 FFmpeg 动态库：$(basename "$out" | tr '\n' ' ')"; fi
 
-        if [ -f "$root/usr/bin/ter-music" ]; then
-            out="$(needed_forbidden "$root/usr/bin/ter-music")"
+        bin="$root/usr/bin/ter-music"
+        binary="$(resolve_pkg_binary "$root" "$bin")" || binary=""
+        if [ -n "$binary" ]; then
+            out="$(needed_forbidden "$binary")"
             if [ -z "$out" ]; then pass "ter-music DT_NEEDED 无 libav*/libxml2"
             else fail "ter-music DT_NEEDED 含禁止依赖：$(printf '%s' "$out" | tr '\n' ' ')"; fi
         else
-            fail "squashfs-root 缺少 usr/bin/ter-music"
+            fail "squashfs-root 缺少 usr/bin/ter-music 或其软链目标文件"
         fi
 
         if [ ! -x "$root/AppRun" ]; then

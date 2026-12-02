@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# 每个 EL（7/8/9/10）一个二进制 RPM；仅 FFmpeg 静态。
+# 每个 EL（7/8/9/10）一个二进制 RPM；FFmpeg + ONNX Runtime 静态。
 # 默认只出二进制 RPM；--with-source 额外生成一份 EL 中立 .src.rpm，
 # --with-debuginfo 按需追加调试包。
 
