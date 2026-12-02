@@ -1,860 +1,510 @@
 <div align="center">
 
-# Ter-Music终端音乐播放器说明
+# Ter-Music
+
+**Linux 终端音乐播放器**
+
 ![License: GPLv3](https://img.shields.io/badge/License-GPLv3-blue.svg)
 ![Language: C](https://img.shields.io/badge/Language-C-blue.svg)
 ![Platform: Linux](https://img.shields.io/badge/Platform-Linux-green.svg)
 [![CI](https://github.com/HuanSoft-Open-Source-Community/ter-music/actions/workflows/ci.yml/badge.svg)](https://github.com/HuanSoft-Open-Source-Community/ter-music/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/HuanSoft-Open-Source-Community/ter-music?sort=semver)](https://github.com/HuanSoft-Open-Source-Community/ter-music/releases)
-![Docker](https://img.shields.io/badge/Docker-支持-2496ED.svg)
-![Python](https://img.shields.io/badge/Python-3.x-3776AB.svg)
-![Shell](https://img.shields.io/badge/Shell-Bash-4EAA25.svg)
 ![Linyaps](https://img.shields.io/badge/Linyaps-支持-8A2BE2.svg)
 
 </div>
 
-**其他语言版本 / Other Languages:**
-- [English](../README.md)
-- [中文（文言版）](README_zh-CN_Legacy.md)
-- [Lyrics API (English)](../API_LYRICS_en_US.md)
+**语言：** [English](../README.md) · [中文（文言）](README_zh-CN_Legacy.md)
 
-## 第一章 产品概述
-### 一 核心功能
-Ter-Music是一款简洁的终端音乐播放器，专门为Linux系统开发。它借助FFmpeg解码音频、支持PipeWire/PulseAudio/ALSA音频输出（运行时自动检测）、ncursesw构建终端界面，核心功能如下：
-- 支持多种音频格式，包括MP3、WAV、FLAC、OGG、M4A、AAC、WMA、APE、OPUS、**WV（WavPack）**等，均能完美解码
-- **CUE分轨支持**：支持FLAC/APE/WV的CUE分轨，自动检测编码（GBK/BIG5/Shift-JIS）
-- 兼容LRC格式歌词，可精准跟随音频进度同步显示；**内嵌歌词**（FFmpeg/APE标签）优先于外部.lrc文件。可在歌词定位模式中切换来源（Ctrl+L → Tab）
-- **10段图示均衡器**：ISO标准频段（31Hz-16kHz），双二阶IIR滤波器，±12dB调节范围，设置中可视化条形UI，支持**均衡器预设**和**软限幅**
-- **17种播放模式**：从基础（顺序、单曲循环、列表循环、随机一次、随机重复）到高级（按文件夹/专辑/艺术家分组）
-- 支持倍速播放，提供0.75x、1.0x、1.25x、1.5x、2.0x、3.0x六档速度调节，高效收听
-- **音乐库**：SQLite数据库存储，FTS5全文搜索，按艺术家/专辑/流派浏览，支持**递归目录扫描**和增量跟踪
-- **播放队列**：独立队列界面，显示序号、当前播放指示，支持排序和持久化
-- 支持歌单管理，可创建多个自定义歌单，灵活切换播放
-- 支持收藏喜欢的歌曲，方便快速查找播放
-- 自动记录播放历史，便于回顾听过的音乐
-- 保存最近访问的音乐目录，无需重复查找
-- **扩展调色板**：24套预设主题 + 1个自定义槽位，前后角色彩配对保护
-- **持久化存储**：SQLite统一存储（收藏、历史、歌单），自动从v1 JSON迁移
-- 支持专辑封面显示，可在终端中渲染显示封面图片（设置中可开关）
-- **MPRIS 与歌词 API**：通过 D-Bus 提供桌面媒体控制、`mpris:artUrl` 专辑封面，以及供其他程序读取的开放歌词接口
-- 纯键盘快捷键操作，响应迅速
-- 实时显示音频进度条，流畅丝滑，可任意跳转播放位置
+**文档：** [构建与打包](../BUILD_GUIDE.md) · [TUI 布局](../UI_LAYOUTS_en_US.md) · [D-Bus API](../API_DBUS_en_US.md) · [歌词 API](../API_LYRICS_en_US.md) · [发布流程](../RELEASE.md)
 
-### 二 开发宗旨
-本播放器的开发遵循**简洁、快速、原生**的核心原则：
-- 极致简洁，不依赖复杂的运行环境，占用系统资源极少
-- 基于终端原生开发，纯字符界面，适合无图形界面、嵌入式场景，以及习惯命令行操作的用户
-- 代码模块化设计，结构清晰，易于维护和功能扩展
-- 遵循Unix设计哲学，专注做好音乐播放一件事，可与其他工具无缝配合
-- 无任何窥探行为，不记录用户隐私数据，充分尊重用户隐私
+## 概述
 
-### 三 核心优势
-| 优势 | 说明 |
-| --- | --- |
-| 🚀 资源占用极低 | 内存占用始终不超过10MB，CPU使用率几乎可以忽略不计 |
-| 🎨 界面美观 | 分栏布局，层次清晰，可自适应终端窗口大小 |
-| 🌍 多语言兼容 | 完美支持UTF-8编码，可正常显示中文等各类字符 |
-| 🔄 配置持久化 | 自定义设置、收藏内容、播放历史均自动保存至SQLite数据库，重启后仍保留 |
-| 🎯 多视图切换 | 通过F2至F8快捷键，可快速切换设置、历史、歌单、音乐库、语言等视图 |
-| ⚡ 响应流畅 | 每秒100帧刷新，音频进度条流转无卡顿 |
-| 🔧 CMake构建 | 采用现代构建方式，跨系统兼容性好 |
-| 🔊 音频后端 | 支持PipeWire、PulseAudio和ALSA输出，运行时自动检测（PipeWire > Pulse > ALSA） |
-| 🎛️ 10段均衡器 | ISO标准图示均衡器，设置中可视化条形图界面 |
-| ⏩ 倍速播放控制 | 六档速度调节（0.75x-3.0x），播放中可随时切换 |
-| 📊 信息栏 | 实时显示当前音频的采样率、位深、比特率、编码格式 |
-| 🌐 远程播放 | 支持SMB/SFTP/FTP/WebDAV/HTTP远程音乐播放 |
-| 🎨 专辑封面 | 终端专辑封面显示，可在设置中开关 |
-| 🎵 MPRIS / 歌词 API | 桌面媒体控制、`mpris:artUrl` 封面，以及基于 D-Bus 的 JSON 歌词接口 |
+Ter-Music 在终端中播放本地与远程音乐。FFmpeg 解码，ncursesw 绘制界面，运行时自动选择 PipeWire、PulseAudio 或 ALSA。内置 SQLite 曲库；编译时启用 D-Bus 后，还提供 MPRIS 与 D-Bus 控制接口。
 
-### 四 适用场景
-- 无图形界面的Linux系统、嵌入式设备，需要播放音乐但没有窗口界面的场景
-- 资源受限的嵌入式硬件，如低配Linux设备
-- 习惯命令行操作的开发者，办公时无需切换窗口即可听音乐
-- 追求简洁的用户，不喜欢繁琐的图形界面播放器
-- 学习C语言、FFmpeg音频处理、ncurses终端界面开发的人群，本项目可作为学习参考
+播放器分为两层：**核心**负责音频设备、传输控制和前端交给它的路径队列；**前端**（TUI 或 CLI）负责文件、曲库、歌单、历史与远程下载。没有核心时，前端会自动拉起一个：容器外它在后台 fork 一个核心，Linyaps 容器内不能 fork 脱离进程，改为请求 D-Bus 激活（见“命令行”一节的 Linyaps 说明）。
 
-### 五 目标用户
-- Linux系统资深用户、命令行爱好者
-- 嵌入式开发工程师、系统运维人员
-- 追求简洁体验的用户
-- 无图形界面但需要播放音乐的使用者
-- 学习C语言与音频处理技术的开发者
+## 功能
 
-## 第二章 运行环境要求
-### 一 支持的系统
-- 兼容系统：Linux内核3.10及以上版本
-- 推荐版本：Fedora 30+、Ubuntu 20.04+、Arch Linux最新版本
-- 不支持：Windows、macOS（若有用户愿意移植，我们非常欢迎）
+**播放**
+- MP3、WAV、FLAC、OGG、M4A、AAC、WMA、APE、OPUS、WavPack；FLAC/APE/WV 支持 CUE 分轨，自动识别 GBK、BIG5、Shift-JIS 编码。
+- 17 种播放模式（顺序、循环、随机，以及文件夹/专辑/艺术家范围），6 档倍速（0.75x–3x），1.0x 下预载下一曲以实现无缝衔接。
+- 10 段 ISO 均衡器（31 Hz–16 kHz，±12 dB），带预设和软限幅。
+- 卡拉 OK（消人声）：使用随包内置的 ONNX 模型（UVR-MDX-NET 3），分不启用 / 人声较弱 / 消除人声三档；`[卡拉OK]` 按钮与三档始终可用——没有功能开关，也没有模型选择；档位非“不启用”时，无缓存曲目的首次起播会等待首段伴奏（见[卡拉 OK](#卡拉-ok)）。
+- 内嵌或外部 LRC 歌词；时间戳允许时逐字高亮。
 
-### 二 硬件要求
-| 硬件 | 最低配置 | 推荐配置 |
-| --- | --- | --- |
-| **CPU** | 单核1GHz | 双核2GHz及以上 |
-| **内存** | 64MB可用空间 | 128MB及以上可用空间 |
-| **存储** | 200MB可用空间 | 1024MB及以上可用空间 |
-| **声卡** | 需正常运行PulseAudio | 需正常运行PulseAudio |
+**内容**
+- SQLite 曲库，FTS5 搜索、拼音匹配、递归扫描；按艺术家、专辑、流派浏览。
+- 播放队列、自建歌单、收藏、播放历史、目录历史。
+- SMB、SFTP、FTP、WebDAV、HTTP 远程源；前端逐曲下载到本地缓存，再把本地路径交给核心。SMB 需要 Samba 客户端，SFTP 需要 known_hosts 文件（见[远程音乐源](#远程音乐源)）。
 
-### 三 编译工具
-- **GCC**：7.0及以上版本
-- **Clang**：6.0及以上版本
-- **C语言标准**：C99及以上
+**界面**
+- 六个窗格（播放列表、信息、控制、频谱、歌词、黑胶），7 个 JSON 布局预设，强制平铺。
+- 24 套主题调色板加 1 个自定义槽位；每个窗格可单独设置前景/背景色。
+- 终端亮/暗自适应：自动探测终端背景（OSC 11、deepin-terminal 主题、XDG portal、COLORFGBG、TERM 提示），出厂配色与 7 个布局预设随亮/暗切换；在 设置 → 界面外观 中选择自动、亮色或暗色。
+- 专辑封面以彩色半块渲染；黑胶窗格显示旋转的封面圆标。
+- info 窗格随可用空间自适应：按内容分列、长字段省略、封面可缩小或让位给文字、空间不足按重要度裁剪行、宽而矮时最多分 3 个子列（见 [info 窗格](#info-窗格)）。
+- 键盘与鼠标操作；内置 `zh_CN`、`en_US`、`zh-PQ` 三种语言。
+- 统一文件/目录选择器：有图形会话时用桌面对话框（`zenity`/`kdialog`，优先经 XDG 桌面 portal），纯 TTY 则手输路径；打开文件夹、追加文件夹、语言包安装与默认音乐目录四处入口共用它。
 
-### 四 构建工具
-- **CMake**：3.10及以上版本
-- **Make**：GNU Make 4.0及以上版本
-- **pkg-config**：0.29及以上版本
+**集成**
+- CLI 与脱离终端的后台播放守护进程，可从任意终端控制。
+- 编译时启用 D-Bus 后提供 MPRIS，以及 Info、Control、Queue、Config、Lyrics 接口。
+- 支持 Linyaps 打包。
 
-## 第三章 依赖库与安装命令
-### 一 必备依赖
-| 依赖库 | 版本要求 | 功能 |
-| --- | --- | --- |
-| `ffmpeg-free-devel` | 4.0+ | 音声解绎（libavcodec, libavformat, libswresample, libavutil, libavfilter） |
-| `libpng` | 1.6+ | 专辑封面显示（PNG格式支持） |
-| `libjpeg` | 6b+ | 专辑封面显示（JPEG格式支持） |
-| `pulseaudio-libs-devel` | 10.0+ | PulseAudio音频输出 |
-| `ncurses-devel` | 6.0+ | 终端界面处理，支持宽字符 |
-| `libcurl-devel` | 7.0+ | 远程音乐播放（SMB/SFTP/FTP/WebDAV） |
-| `libxml2-devel` | 2.9+ | XML配置文件解析 |
-| `sqlite-devel` | 3.20+ | 音乐库数据库（FTS5全文搜索） |
-| `cmake` | 3.10+ | 项目构建（编译时必需） |
-| `gcc` | 7.0+ | C语言编译器（编译时必需） |
-| `make` | - | 构建工具（编译时必需） |
-| `pkg-config` | - | 依赖检查（编译时必需） |
+## 安装
 
-**可选依赖：**
+### Arch Linux
 
-| 依赖库 | 用途 |
-| --------- | ---- |
-| `pipewire-0.3-devel` | PipeWire音频后端（dlopen加载，编译时可选，运行时自动检测） |
-| `alsa-lib-devel` | ALSA音频输出后端 |
-| `dbus-devel` | MPRIS D-Bus 媒体会话、专辑封面与歌词 API 集成 |
+AUR 配方已准备为 `cn.org.huansoft.ter-music`，但**尚未投递**；它固定一个显式源码提交（`_commit`，当前临时钉在 `32737f0`，即 `testing` 最新提交，投递前会改成最终发布提交）。请从下方源码构建，或使用 [BUILD_GUIDE.md](../BUILD_GUIDE.md) 描述的本地打包产物。配方把 `onnxruntime-cpu` 列为卡拉 OK 的可选依赖；AUR 包由源码构建，因此卡拉 OK 用系统 ONNX Runtime，而不是二进制包里的静态副本。
 
-### 二 Fedora / RHEL / CentOS 安装命令
+### 从源码构建
+
+必需：CMake 3.10+、C99 编译器、pkg-config、ncursesw、FFmpeg 库（avcodec、avformat、avutil、avfilter、swresample、swscale）、libpng、libjpeg、libxml2、SQLite3、zlib 与 libcurl。libcurl 不是可选项：缺失时 CMake 会以明确错误终止构建。
+
+可选：PipeWire、PulseAudio、ALSA 输出；D-Bus（MPRIS/API）。SMB 远程源另外需要运行期的外部程序 `smbclient`（Samba 客户端）；缺少它仍可构建，SMB 连接会明确提示未安装。卡拉 OK 需要 ONNX Runtime：DEB、RPM 与 AppImage 包把它静态链接进二进制，源码构建（含 AUR 包）则以 `dlopen` 加载系统的共享库（`libonnxruntime.so.1.21`、`.so.1` 或 `.so`；只用 CPU 执行后端）；消音模型由打包构建随包内置（见[从源码构建](#从源码构建)与[卡拉 OK](#卡拉-ok)）。
+
+**Fedora / RHEL**
+
 ```bash
-sudo dnf install cmake gcc make pkg-config
-sudo dnf install ffmpeg-free-devel libpng-devel libjpeg-turbo-devel pulseaudio-libs-devel ncurses-devel libcurl-devel libxml2-devel sqlite-devel
-# 可选后端
-sudo dnf install pipewire-devel alsa-lib-devel dbus-devel
+sudo dnf install cmake gcc make pkg-config ncurses-devel \
+  ffmpeg-free-devel libpng-devel libjpeg-turbo-devel libxml2-devel \
+  sqlite-devel zlib-devel libcurl-devel
+# 可选
+sudo dnf install pipewire-devel pulseaudio-libs-devel alsa-lib-devel \
+  dbus-devel
+# SMB 远程源需要运行期的 Samba 客户端
+sudo dnf install samba-client
 ```
 
-### 三 Ubuntu / Debian / Linux Mint 安装命令
+**Debian / Ubuntu**
+
 ```bash
-sudo apt update
-sudo apt install cmake gcc make pkg-config
-sudo apt install libavcodec-dev libavformat-dev libswresample-dev libswscale-dev libavutil-dev libavfilter-dev libpng-dev libjpeg-dev libpulse-dev libncursesw5-dev libcurl4-openssl-dev libxml2-dev libsqlite3-dev
-# 可选后端
-sudo apt install libpipewire-0.3-dev libasound2-dev libdbus-1-dev
+sudo apt install build-essential cmake pkg-config libncursesw5-dev \
+  libavcodec-dev libavformat-dev libavutil-dev libavfilter-dev \
+  libswresample-dev libswscale-dev libpng-dev libjpeg-dev libxml2-dev \
+  libsqlite3-dev zlib1g-dev libcurl4-openssl-dev
+# 可选
+sudo apt install libpipewire-0.3-dev libpulse-dev libasound2-dev \
+  libdbus-1-dev
+# SMB 远程源需要运行期的 Samba 客户端
+sudo apt install smbclient
 ```
 
-**注意**：如果无法获取FFmpeg开发库，需先启用universe仓库：
+**Arch Linux**
+
 ```bash
-sudo add-apt-repository universe
-sudo apt update
+sudo pacman -S --needed base-devel cmake pkgconf ncurses ffmpeg \
+  libpng libjpeg-turbo libxml2 sqlite zlib curl
+# 可选
+sudo pacman -S --needed libpipewire libpulse alsa-lib dbus
+# SMB 远程源需要运行期的 Samba 客户端
+sudo pacman -S --needed smbclient
 ```
 
-### 四 Arch Linux 安装命令
-**从 AUR 安装（推荐）：**
+**构建**
+
 ```bash
-# 使用 yay（AUR 助手）
-yay -S ter-music-cn
-
-# 使用 paru（AUR 助手）
-paru -S ter-music-cn
-```
-
-**使用 ZPM（MengXi OS 包管理器）安装：**
-```bash
-# 首先安装 ZPM（如果尚未安装）
-git clone https://aur.archlinux.org/zetapm.git
-cd zetapm
-makepkg -si
-
-# 然后使用 ZPM 安装 ter-music-cn
-zpm -S ter-music-cn
-```
-
-**手动从 AUR 安装：**
-```bash
-git clone https://aur.archlinux.org/ter-music-cn.git
-cd ter-music-cn
-makepkg -si
-```
-
-**手动从源码构建：**
-```bash
-sudo pacman -S cmake gcc make pkg-config
-sudo pacman -S ffmpeg libpng libjpeg pulseaudio ncurses libcurl libxml2 sqlite
-# 可选后端
-sudo pacman -S pipewire alsa-lib dbus
-```
-
-## 第四章 编译步骤
-### 一 克隆源码
-```bash
-git clone https://github.com/HuanSoft-Open-Source-Community/ter-music.git
-cd ter-music
-```
-
-### 二 创建构建目录
-```bash
-mkdir build
+mkdir -p build
 cd build
+cmake -DCMAKE_BUILD_TYPE=Release ..
+make -j"$(nproc)"
+sudo make install   # 可选
 ```
 
-### 三 配置CMake
+可执行文件为 `build/ter-music`（在构建目录内为 `./ter-music`）。本地产物：1 个 DEB（Debian 10–13 / Ubuntu 20.04–26.04）、4 个 RPM（EL7–10）、1 个 AppImage（glibc 2.28）与 1 个 AUR 包；UAB/layer 本次不发布（等上游 ll-box 修复释出后再发）；DEB/RPM 的源码包与调试包默认产出（用 `--without-source` / `--without-debuginfo` 关闭）。见 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。RPM 源码包（默认产出，用 `--without-source` 关闭）为单份 EL 中立 `build/rpm/source/*.src.rpm`（可在 EL7–10 上分别重建），不含 ONNX 模型——每次重建在构建期下载、校验并注入；二进制 RPM 仍内置已校验的模型。已在 EL7/8/9/10 容器端到端实证（VERSION=26.4.1.0）：中立 src.rpm 仅一份、文件名无 `.elN`，`rpm2cpio | cpio -t` 确认其内无 `.onnx`；全程不传 `--define _version` 直接在四容器 `rpmbuild --rebuild` 均 exit 0，主包 Release 实测为 `1.el7`/`1.el8`/`1.el9`/`1.el10`，重建模型 29,704,436 字节 / SHA-256 `e02220e8…94aadc`。Koji/Copr 类构建系统会比对 SRPM Release 与重建 NVR，可能拒绝中立 src.rpm（外部系统限制，本轮未实测）。
+
+未显式传入 `-DCMAKE_INSTALL_PREFIX` 时，默认前缀是 Linyaps 布局 `/opt/apps/cn.org.huansoft.ter-music/files`，因此 `sudo make install` 会把程序装到 `/opt` 下（显式传入的前缀，例如 `/usr`，会被尊重）。发布包全部采用该布局；deb、rpm、AUR 与 AppImage 包只在 `/usr` 下添加符号链接（Linyaps 装在容器内）。见 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。
+
+消音模型不从源码编译，而是构建期注入的数据文件。打包脚本会把它下载到 `.tmp/models/`（优先 `aria2c`，失败回退 `curl`/`wget`），校验大小与 SHA-256，坏文件直接拒绝。普通源码构建请显式传入已下载的文件：
+
 ```bash
-cmake ..
+cmake -DCMAKE_BUILD_TYPE=Release \
+  -DTER_MUSIC_BUNDLED_MODEL=/path/to/UVR_MDXNET_3_9662.onnx ..
 ```
 
-CMake会自动检查系统中的所有依赖库，若有缺失会明确提示错误。
+CMake 会校验该文件（29,704,436 字节，SHA-256 `e02220e8…aadc`），并安装为 `<前缀>/share/ter-music/models/uvr-mdxnet-3-9662.onnx`，同时安装 `models/NOTICE.md`。不传该选项则不安装模型：播放器仍可启动，档位非“不启用”时会提示“内置模型缺失”并播放原声。模型从不在运行期下载，也绝不写入用户数据目录。
 
-**可选的CMake配置项**：
+## 快速开始
+
 ```bash
-# 自定义安装前缀（默认：/usr/local）
-cmake .. -DCMAKE_INSTALL_PREFIX=/usr
-
-# 启用调试编译
-cmake .. -DCMAKE_BUILD_TYPE=Debug
-
-# 启用编译优化
-cmake .. -DCMAKE_BUILD_TYPE=Release
+ter-music                        # 启动 TUI；没有核心时自动拉起（Linyaps 内为 D-Bus 激活）
+ter-music -o ~/Music             # 打开目录或文件
+ter-music -o ftp://host/music/   # 在 TUI 中打开远程目录
 ```
 
-### 四 编译
-```bash
-make -j$(nproc)
-```
+TUI 需要真实终端，不要把输出重定向到管道。按 `O` 打开目录，`↑`/`↓` 选择，`Enter` 或 `Space` 播放，`q` 退出。
 
-`-j$(nproc)` 会调用CPU所有核心并行编译，提升编译速度。
+打开文件夹（`O`）、追加文件夹（`I`）、在 `F7` 中添加语言包，以及“设置 → 默认路径”里的默认音乐目录，都走同一个选择器。有图形会话时打开 `zenity` 或 `kdialog`（`portal` 是“优先使用桌面对话框”的偏好；ter-music 没有自己实现 D-Bus `FileChooser` 客户端）；纯 TTY 下改为手输路径——空行取消，`~/` 会展开。`TERM_MUSIC_FILE_CHOOSER=portal|zenity|kdialog|tty` 可强制后端（未知值回退自动），auto 在没有 `DISPLAY`/`WAYLAND_DISPLAY` 时回退手输。AppImage 里 AppRun 会为捆绑库导出 `LD_LIBRARY_PATH`；现在外部的对话框（以及外部的 `smbclient`）在运行前会去掉 `LD_LIBRARY_PATH`/`LD_PRELOAD`/`LD_AUDIT`，改用宿主自己的库。若对话框仍启动失败或异常退出（用户取消除外），选择器会回退到手输路径并显示原因；取消不会回退，强制指定但不可用的后端仍会明确报错。取消，或选中的不是已存在的目录，都不会改动队列与配置。
 
-### 五 安装（可选）
-```bash
-sudo make install
-```
+这样打开的远程 URL 只使用 URL 里携带的凭据。需要密码的服务器，请在 `F2` → 远程设备 里保存连接再打开目录，不要把 `user:password@` 写进 URL：URL 会留在 shell 历史和进程列表里。`ter-music play` 与 `ter-music daemon start --open` 会拒绝远程 URL，因为核心只播放本地路径。
 
-安装完成后，可在终端直接输入`ter-music`启动播放器。
-
-### 六 卸载（若已安装）
-```bash
-cd build
-sudo make uninstall
-```
-
-### 七 清理构建文件
-```bash
-cd build
-make clean
-# 或直接删除构建目录
-rm -rf build
-```
-
-### 八 编译常见问题
-**问题一：找不到PulseAudio库**
-```
-解决方法：安装pulseaudio-libs-devel（Fedora）或libpulse-dev（Ubuntu）
-```
-
-**问题二：找不到ncursesw库**
-```
-解决方法：安装ncurses-devel（Fedora）或libncursesw5-dev（Ubuntu）
-```
-
-**问题三：找不到FFmpeg头文件**
-```
-解决方法：安装ffmpeg-devel（Fedora）或libavcodec-dev、libavformat-dev等（Ubuntu）
-```
-
-### 九 构建脚本使用
-
-本项目提供多种构建脚本，用于生成不同格式的安装包。详细使用方法请参考：
-
-- [构建指南](../BUILD_GUIDE.md) - 构建与打包的详细说明
-
-支持的打包格式：
-- **AppImage** - 通用Linux包格式
-- **便携包** - 包含所有依赖的自解压压缩包
-- **RPM包** - 适用于Fedora/RHEL系发行版
-- **DEB包** - 适用于Debian/Ubuntu系发行版
-- **玲珑包** - 适用于deepin/UOS系统
-- **Arch Linux包** - 适用于Arch Linux及其衍生发行版
-
-> **非 x86 架构（arm64、loong64 等）：** 非 x86 架构的软件包由 OBS 构建服务器统一构建和维护。详见 [OBS 构建服务器](https://obs22.odata.cc/package/show/home:Admin:app/ter-music)。
-
-**测试服务器工具：**
-- **tools/start-server.py** - 交互式脚本，快速启动本地SMB/FTP/SFTP/WebDAV/HTTP服务器，用于测试远程音乐播放功能。
-  > 该脚本为 Python 脚本，建议在 Conda 环境中运行。配置：`conda create -n ter-music python=3 && conda activate ter-music && pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r tools/requirements.txt` 然后执行 `python3 tools/start-server.py`
-  > 同时也支持CLI模式：`python3 tools/start-server.py --protocol http --port 8080 --path /music/share` 或 `python3 tools/start-server.py --protocol sftp --port 2222 --username test --sftp-authorized-keys ~/.ssh/authorized_keys`
-
-## 第五章 使用方法
-### 一 启动播放器
-**若已安装**：
-```bash
-ter-music
-```
-
-**若未安装，直接从构建目录运行**：
-```bash
-cd build
-./ter-music
-```
-
-### 二 命令行参数
-```bash
-ter-music [OPTIONS]
-
-选项：
-  -o, --open <path>    启动时直接打开指定的音乐目录
-  -d, --debug          启用调试日志（输出到 ter-music-debug.log）
-  -h, --help           显示帮助信息
-```
-
-**示例**：
-```bash
-# 启动时打开我的音乐文件夹
-ter-music -o ~/Music
-
-# 打开远程FTP音乐目录
-ter-music ftp://user:pass@host/path/to/music
-
-# 打开远程WebDAV目录
-ter-music --open http://webdav-server/music
-
-# 显示帮助信息
-ter-music --help
-```
-
-### 三 界面布局
-启动后界面分为三栏，布局如下：
-```
-┌────────────────────────────┬───────────────┐
-│  Play List                 │  [Spectrum]   │
-│                            ├───────────────┤
-│  歌曲列表区域                │  Lyrics       │
-│                            │               │
-│                            │ 歌词显示区域    │
-│                            │  (或黑胶唱片)   │
-│                            │               │
-├────────────────────────────┤               │
-│   Controls                 │               │
-│   [==========>-----]       │               │
-│  [<<] [Play/Pause] [>>]    │               │
-│  [Stop] [Loop:Off] [Volume]│               │
-└────────────────────────────┴───────────────┘
-Menu: 选项菜单
-```
-
-- **左上方**：歌单区域，显示当前目录下的所有音频文件
-- **左下方**：控制栏，包含播放控制按钮和音频进度条
-- **右侧**：歌词显示区域，同步显示当前播放歌曲的歌词；开启专辑封面后也在此显示点阵封面图
-- **底部**：选项菜单，包含设置、播放历史、收藏、关于、退出等选项
-
-### 四 常用操作方法
-#### 焦点切换
 | 按键 | 功能 |
 | --- | --- |
-| `C` | 将焦点切换到控制区 |
-| `L` | 将焦点切换到歌单区 |
-| `Ctrl+L` | 进入/退出歌词定位模式（然后用↑/↓导航） |
-| `Tab` / `Shift+Tab` | 切换文件浏览/播放队列视图 |
+| `O` / `o` | 打开目录 |
+| `↑` `↓` / `j` `k` | 选择 |
+| `Enter` / `Space` | 播放或打开 |
+| `n` / `p` | 下一曲 / 上一曲 |
+| `,` / `.` | 后退 / 前进 5 秒 |
+| `-` / `=` | 音量减 / 加 |
+| `C` / `L` | 焦点切到控制栏 / 列表 |
+| `Tab` | 文件浏览 ↔ 播放队列 |
+| `Ctrl+L` | 歌词定位模式 |
+| `M` | 曲库浏览器 |
+| `/` 或 `S` | 搜索（支持拼音） |
+| `a` / `i` | 追加 / 插入为下一首 |
+| `I` | 追加整个目录 |
+| `d` / `D` | 从队列移除 / 清空队列 |
+| `F` / `f` | 切换收藏 |
+| `A` | 加入歌单 |
+| `h` | 播放历史弹窗 |
+| `R` | 重启核心 |
+| `F1`-`F9` | 切换视图与退出 |
+| `q` | 退出 |
 
-**注意**：按 `Ctrl+L` 进入歌词定位模式；然后用 `↑`/`↓` 导航歌词，`Enter`/`Space` 跳转到选中歌词的播放位置。再次按 `Ctrl+L` 退出。从任意焦点模式均可使用。
+完整按键见 `F8` 与 `ter-music keys list`；在“设置 → 快捷键”中改键。`F3` 是目录历史，`h` 是播放历史弹窗。
 
-#### 歌单区操作（焦点在歌单区域）
-| 按键 | 功能 |
+鼠标：左键选择并执行，滚轮滚动，右键打开上下文菜单；会拦截右键的终端可用中键。均衡器页是例外：左键只选中频带、不改增益，滚轮把选中频带的增益增减 1 dB（选中预增益时同样；开关行不响应滚轮）。菜单滑入动画每个位移只合成一帧，慢终端与流光模式下自动降级或关闭，输入无需等待动画播完；可用 `TER_MUSIC_MENU_ANIM=full|reduced|off` 强制档位（默认自动）。布局随终端尺寸自动重排。
+
+## 命令行
+
+所有子命令都是运行中核心的 D-Bus 客户端；`play` 还会扫描给定路径并下发队列。
+
+| 命令 | 用途 |
 | --- | --- |
-| `↑` / `↓` 或 `j` / `k` | 向上/向下选择歌曲 |
-| `Space` / `Enter` | 播放选中的歌曲 |
-| `O` / `o` | 打开新的音乐文件夹 |
-| `F` / `f` | 将选中的歌曲加入收藏列表 |
-| `a` | 将选中的歌曲追加到播放队列 |
-| `A` | 将选中的歌曲加入自定义歌单（弹出选择列表） |
-| `i` | 将选中歌曲插入为队列下一首 |
-| `I` | 将文件夹音乐追加到当前歌单 |
-| `d` | 从播放队列中移除选中曲目 |
-| `D` | 清空整个播放队列 |
-| `J` | 将选中曲目在队列中下移（重排） |
-| `K` | 将选中曲目在队列中上移（重排） |
-| `S` 或 `/` | 启用拼音搜索功能，检索歌曲名、歌手 |
-| `M` | 切换音乐库浏览器（按艺术家/专辑/流派浏览） |
-| `Tab` / `Shift+Tab` | 切换文件浏览/播放队列视图（两键功能相同） |
-| `n` | 下一曲 |
-| `p` | 上一曲 |
-| `h` | 显示播放历史弹出窗口（最近10首） |
-| `1`-`5` | 快速设置播放模式：1=顺序 2=单曲循环 3=列表循环 4=随机重复 5=文件夹顺序 |
+| `play [PATH]` | 扫描路径并播放 |
+| `pause` `resume` `toggle` `stop` | 传输控制 |
+| `next` `prev` | 切歌 |
+| `seek` | 跳转：+秒、-秒、mm:ss 或百分比 |
+| `volume` | 查询或设置音量（0-100、+N、-N） |
+| `speed` | 查询或设置倍速（0.5-3.0） |
+| `mode` | 查询或设置播放模式（名称或 0-16） |
+| `karaoke` | 卡拉 OK 档位（off、soft、full、0-2、cycle）；档位即开关，任何档位都会被接受 |
+| `queue` | 编辑队列（list、clear、shuffle、remove、append、insert） |
+| `config` | 读取或修改配置（get、set、reload、reset） |
+| `show` | 输出信息块 |
+| `lyrics` `track` `cover` | 当前歌词、元数据或字符封面 |
+| `keys` | 审计按键绑定（list、check） |
+| `daemon` | 管理核心（start、foreground、stop、restart、status、reload） |
+| `tui` `version` `help` | TUI、版本、帮助 |
 
-> **注：** 音乐库浏览器内的键盘导航（方向键/回车进入子项）当前主要通过鼠标交互支持；键盘控制功能有限。按`M`切换，按`Esc`退出。
+```bash
+ter-music play ~/Music
+ter-music show --one-line --watch=1000
+ter-music show --json | jq -r '.track.title'
+ter-music daemon start --open ~/Music
+ter-music daemon stop
+```
 
-#### 控制区操作（焦点在控制栏）
-| 按键 | 功能 |
+退出码：`0` 成功，`1` 用法错误，`3` 没有运行中的核心，`4` D-Bus 不可用，`5` 被核心拒绝。
+
+`ter-music help <command>` 与 `ter-music help all` 输出完整说明。`--lang <id>` 只影响本进程（CLI 子命令或 TUI）本次运行的语言，绝不写入 `config.xml`；优先级为 `--lang`/`TERM_MUSIC_CLI_LANG` > `ui_language` > locale。
+
+**Linyaps。** 包内的可执行文件位于容器中：
+
+```bash
+ll-cli run cn.org.huansoft.ter-music -- ter-music show
+ll-cli run cn.org.huansoft.ter-music -- ter-music play ~/Music
+```
+
+后台播放在容器内改用 D-Bus 激活或随包提供的 systemd 用户服务；也可在 `ll-cli run` 中加 `--foreground`；在宿主机上用 `systemctl --user enable --now cn.org.huansoft.ter-music` 启用该服务。容器已在运行时，用 `ll-cli enter` 或 `journalctl --user -u cn.org.huansoft.ter-music` 读取输出。
+
+TUI 在容器内不能 fork 脱离的核心，因此会请求宿主机激活服务。若激活不可用，请先在宿主机以前台方式启动核心，再打开 TUI：
+
+```bash
+ll-cli run cn.org.huansoft.ter-music -- ter-music daemon foreground
+```
+
+**ll-box 冷启动重放。** ll-box ≤ 2.3.5 的冷启动转发在终端队列被灌满时，会把已经写出的字节再重放一遍，把重复输出拼进 TUI。应用无法阻止这次写入；容器内因此逐帧度量真正写进终端的字节数（`/proc/self/io` 的 `wchar`），只有在检测到写入突发或背压证据，或发生终端缩放后，才执行一次整屏强制重绘。裸模式重置同样只在出现该证据（或终端缩放）后执行，`endwin`+`refresh` 兜底仍须显式开启（`TER_MUSIC_TTY_HARD_RESET=1`，默认关闭）。容器外不会运行这些逻辑，守卫也没有新增配置键、设置页条目或用户可见的开关。已知缺口：无证据时不再按计时器排期重绘；因此只输出小帧、终端读取又慢的会话里若出现损坏，不会被主动重绘，可能要等到下一次重绘类事件（终端缩放、切换视图，或出现新的突发/背压证据）才被覆盖。
+
+根治在上游：PR #295 已合入 linyaps-box `release/2.3`（merge commit `31ddf04`，2026-11-20），转发在 `TryAgain` 且 `k > 0` 时改为消费已写出的字节；影响 ll-box ≤ 2.3.5。目前还没有包含该修复的发行版（最新发行版仍是 2.3.5），`master` 也尚未带上它，因此安装前应确认所用 tag 是否包含，不要假定下一个版本一定包含。ter-music 26.4.1.0 本次不发布 UAB 与 layer；UAB 产物计划等上游修复释出后再发布。`TER_MUSIC_TTY_REPAIR_BACKSTOP_MS` 是未文档化的调参变量，只用于调节被删除的计时兜底；它已随该兜底一并移除，现在设置它不会产生任何效果。
+
+## 播放
+
+| 分组 | 模式 |
 | --- | --- |
-| `←` / `→` | 向左/向右选择控制按钮 |
-| `Space` | 触发选中的控制按钮 |
-| `,` | 播放进度后退5秒 |
-| `.` | 播放进度前进5秒 |
-| `Ctrl+L` | 进入/退出歌词定位模式 |
-| `-` / `_` | 降低音量 |
-| `=` / `+` | 提高音量 |
+| 基础（5） | 顺序、单曲循环、列表循环、随机一次、随机循环 |
+| 文件夹（4） | 顺序、循环、随机、随机循环 |
+| 专辑（4） | 顺序、循环、随机、随机循环 |
+| 艺术家（4） | 顺序、循环、随机、随机循环 |
 
-**控制按钮说明**：
-| 按钮名 | 功能 |
+`1`-`5` 依次选择顺序、单曲循环、列表循环、随机循环、文件夹顺序。高级模式需要曲库元数据，在“设置 → 播放模式”中启用。
+
+倍速：0.75x、1.0x、1.25x、1.5x、2x、3x，保持音高（FFmpeg atempo）。均衡器：31 Hz–16 kHz 共 10 段，预设见“设置 → 均衡器”。
+
+卡拉 OK 基于内置模型：分不启用 / 人声较弱 / 消除人声三档，模型在后台线程里运行。没有功能开关，也没有模型选择；见[卡拉 OK](#卡拉-ok)了解内置模型、会话分段缓存与限制。
+
+## 卡拉 OK
+
+卡拉 OK（消人声）使用每个安装包都会装入的 ONNX 模型。没有功能开关，没有“启用卡拉 OK”步骤，也没有模型选择：控制窗格始终有 `[卡拉OK]` 按钮，设置 → 播放设置 只有三档（不启用、人声较弱、消除人声）。旧的逐频点中置抵消 DSP 已彻底删除——ONNX 模型是唯一的消人声路径。
+
+### 随包内置的模型
+
+每个安装包都会把模型装为 `<前缀>/share/ter-music/models/uvr-mdxnet-3-9662.onnx`，并同时安装 `<前缀>/share/ter-music/models/NOTICE.md`（完整 MIT 声明）。核心就地使用它：运行期不下载、不复制到用户数据目录，也没有任何配置键用于选择模型。
+
+运行期定位顺序：
+
+1. `<前缀>/share/ter-music/models/uvr-mdxnet-3-9662.onnx`——随包安装，优先使用；
+2. `$XDG_DATA_HOME/ter-music/models/uvr-mdxnet-3-9662.onnx`（默认 `~/.local/share/ter-music/models/…`）——对早期版本手工安装模型的只读兼容；绝不复制、绝不写入。
+
+文件在首次打开时只做路径定位与大小检查（一次 `stat`，微秒级）；整文件 SHA-256 在首次分离前由后台 worker 计算，并按路径、大小与修改时间在进程内缓存，因此开档/切档不会被 29,704,436 字节的哈希阻塞。缺失时提示“内置模型缺失”；损坏时（大小或 SHA-256 不符）提示“内置模型校验失败”，不会静默改用另一位置。两种情况都不影响设置档位：播放继续原声，状态栏用界面语言给出原因。修复或替换文件会改变其大小或修改时间，缓存随之失效，新文件在下次使用时重新校验，无需重启播放器。
+
+ONNX Runtime 已内置进每个发布包：DEB、四个 RPM（含 EL7）与 AppImage 都静态链接由 Debian pool 源码构建的 ONNX Runtime 1.21，系统无需安装 `libonnxruntime`，`readelf -d` 里也没有 `libonnxruntime`。静态库的符号上限为 GLIBC_2.17，同一份库覆盖 EL7–10 与 Debian 10+。不带静态库的源码构建则以 `dlopen` 加载 `libonnxruntime.so.1.21`、`.so.1` 或 `.so`；只用 CPU 执行后端。缺少运行库时分离失败并继续播原声，不会静默改用其它算法。
+
+源码构建只有传入 `-DTER_MUSIC_BUNDLED_MODEL=<文件>` 才会包含模型；不传则不安装模型，运行期会提示缺失（见[从源码构建](#从源码构建)）。发布包始终内置该模型。
+
+### 支持的模型
+
+只支持一个模型：**UVR-MDX-NET 3**。
+
+| | |
 | --- | --- |
-| `<<` | 上一曲 |
-| `Play/Pause` | 播放/暂停 |
-| `>>` | 下一曲 |
-| `Stop` | 停止播放 |
-| `Mode` | 切换播放模式（打开弹出菜单，按Enter从17种模式中选择） |
-| `Speed` | 切换倍速播放（打开弹出菜单选择：0.75x → 1.0x → 1.25x → 1.5x → 2.0x → 3.0x） |
-| `Progress` | 进度条（显示当前播放进度） |
-| `Volume` | 音量调节（打开弹出滑动条，显示当前音量百分比） |
+| 显示名 | UVR-MDX-NET 3 |
+| 安装文件名 | `uvr-mdxnet-3-9662.onnx`（上游文件名 `UVR_MDXNET_3_9662.onnx`） |
+| 官方 URL | <https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_3_9662.onnx> |
+| 大小 | 29,704,436 字节 |
+| SHA-256 | `e02220e80d8253f4c2209f8924298b2b686bbdf2868b788ff5500fb9bd94aadc` |
+| 许可依据 | MIT，依据 Ultimate Vocal Remover GUI（UVR）项目 README：第三方使用其模型须署名 UVR 及其开发者；`TRvlvr/model_repo` 仓库本身没有独立的 LICENSE 文件 |
 
-#### 歌词定位操作
-| 按键 | 功能 |
+模型要求的署名为：“Vocal separation model: UVR-MDX-NET 3, from Ultimate Vocal Remover GUI (UVR) by Anjok07, TRvlvr and contributors — MIT, used with credit.” ter-music 把未经改动的模型作为数据文件与本 GPL 应用一同分发，完整声明见 `models/NOTICE.md`；文件本身仍受 UVR 项目声明的 MIT 条款约束。
+
+### 三档与播放来源
+
+| 档位 | 播放来源 |
 | --- | --- |
-| `↑` / `↓` | 向上/向下选择歌词行（定位模式中） |
-| `Ctrl+L` 或 `Enter`/`Space` | 退出歌词定位 / 跳转到选中位置 |
+| 不启用 | 原曲 |
+| 人声较弱（soft） | 0.4 × 原曲混音 + 0.6 × 模型伴奏 |
+| 消除人声（full） | 仅模型伴奏 |
 
-#### 功能键（全局可用）
-**功能键（F1-F9）**
-| 按键 | 功能 |
+单声道曲目不分离，继续按原声播放。档位保存在 `karaoke_mode`，可经控制栏弹层、设置 → 播放设置、`ter-music karaoke` 或 `Control.SetKaraoke` 修改；D-Bus 与 CLI 没有“功能未启用”的前置条件——0–2 一律接受（越界回 `false`），`GetKaraoke` 恒回当前档位。
+
+### 缓存与后台分离
+
+分离在播放核心的低优先级后台线程（nice 10）中进行，绝不在 UI 或播放线程里跑模型。档位非“不启用”时，30 分钟以内的立体声曲目若没有完整旧版缓存，会在当前会话里分离；全部段就绪后，同一会话内重播直接复用结果，不再跑模型；分离失败则下次起播重试。档位为“不启用”时不分离——档位即开关。播放中切到其它档位会立即为当前曲目请求分离，并在目标段就绪后自动按当前位置切换音源；位置保持连续，切换瞬间允许短暂停顿。
+
+- **会话分段缓存：** 伴奏写在 `/tmp/ter-music-karaoke-<uid>-<pid>/<模型 id>/<曲目哈希>/`（目录权限 0700）下，按 15 秒一段保存为 `segNNN.inst.flac`（full 档）与 `segNNN.soft.flac`（soft 档），每段最后写入 `segNNN.ready` 就绪标记，另有 `manifest.txt` 清单。一次分离同时产出两份 stem，两个档位共用这一次推理。
+- **生命周期：** 会话目录只在播放进程存活期间存在。正常退出时先停 worker，再删除整个目录；播放核心启动时会清理 `/tmp/ter-music-karaoke-<uid>-*` 中进程已不存在的残留目录（崩溃遗留）。这些分段不会跨重启保留，因此下次会话会重新分离该曲（除非命中旧版整曲缓存）。
+- **键：** 曲目真实路径、大小与修改时间，加上模型 id、模型 SHA-256、格式版本、stem 版本、overlap 与 soft 混合系数。移动文件或重新编码会得到新的键。
+- **旧版整曲缓存（只读，优先使用）：** 早期版本写在 `$XDG_CACHE_HOME/ter-music/karaoke/<模型 id>/<曲目哈希>/`（默认 `~/.cache/ter-music/karaoke/…`）下的完整 `inst.flac` + `soft.flac` + `meta.txt` 三元组仍会被读取。命中时直接从它起播，不写任何会话分段。缓存键包含当前 stem 版本，因此 stem 派生算法不同的早期构建所写缓存不会命中；这些目录原样保留，该曲改为在会话缓存里重新分离。启动时会清理该目录下残留的 `.part` 半成品；2048 MB 的 LRU 设置只针对这些整曲缓存。会话分段另有预算：默认每个会话 512 MB（`TER_MUSIC_KARAOKE_SEGMENT_MB` 可覆盖，`0`（或更小）关闭预算），超出时按目录 mtime 最旧优先淘汰；正在播放或正在分离的曲目受保护，且每次写段前做剩余空间检查（保留 32 MiB）。
+- **未缓存曲目在非“不启用”档位的首次起播：** 播放会先等待首段伴奏就绪再起播——测试机上约 7–10 秒，硬上限 30 秒——状态栏显示准备进度。若首段没有等到（超时，或模型/缓存不可用等 worker 失败），则改为播放原声；单声道与超过 30 分钟不经等待、直接播原声；CUE 子曲目也不经等待，播原声或命中的旧版整曲缓存。若起播位置不为 0（恢复播放、改倍速），等待上限为 8 秒。
+- **档位为“不启用”时**播原声，不做任何分离。播放中选择档位会为当前曲目开始分离，并在当前段就绪后自动切换；状态栏先显示等待提示，切换完成后显示“已切换到…（等待 N 秒）”。
+- **播放过程中：** 下一段未就绪时，在段边界最多等待 8 秒，然后从该处起以原声播到曲终（只切换一次，不会曲中反复跳源）。seek 到未处理位置时会先请 worker 优先处理目标段并最多等待 8 秒；仍未就绪则从 seek 位置起以原声继续。worker 到达曲尾后会回填被 seek 跳过的段，只有全部段就绪才把清单标为完成。
+- **切换档位**时，会为当前曲目请求分离，并在目标段就绪后自动按当前位置切换音源——测试机上首次切换约 9–15 秒；在晚位置（例如播放到 120 秒）启用约 9 秒，因为 worker 会被要求优先处理当前段。已就绪段上的 Soft ↔ Full 互切是即时的（不到 1 秒），不会重跑模型。切换瞬间允许短暂停顿，位置保持连续；暂停中切档同样生效（在暂停位置换源，仍保持暂停）。若分离失败，或 30 秒内没有任何段就绪，则继续播原声，状态栏给出原因，可再次切档重试。恢复有界：段边界回退原声后，每次切档最多重新排队恢复 3 次；因此极端慢机可能一直保持原声——此时状态栏会说明仍在原声、可再次切档重试，绝不会谎报已经切换。
+- **预取：** 仅在 `seamless_preload=1` 时，当前曲目伴奏就绪后（且档位不是“不启用”），才会在后台分离队列下一曲；`seamless_preload=0` 不预取。CUE 子曲目从不预取。
+- 分离固定使用 0.25 的 overlap；超过 30 分钟的曲目拒绝分离（状态栏提示失败并继续原声）。CUE 子曲目从不使用会话分段源：播放原声，或命中同一物理文件的旧版整曲缓存；因此在 CUE 子曲目上切档时，若没有匹配的旧版整曲对，会保持原声且不重启播放；命中旧版整曲对时仍立即换源；两种情况都不会谎报切换。内置模型文件属于安装内容；早期版本留下的整曲缓存会保留，要回收空间可在退出播放器后删除 `~/.cache/ter-music/karaoke/`（或某个模型的子目录）——`/tmp` 会话目录在退出时已删除。
+
+### 与歌词无关
+
+不依赖歌词，也没有歌词门控：带时间轴 LRC、纯文本歌词、内嵌歌词或完全没有歌词的曲目走完全相同的模型路径。
+
+### 限制
+
+- UVR-MDX-NET 3 是中低尺寸模型，不是完美分离：伴奏里可能残留人声，与人声相近的乐器或和声也可能被削弱。`soft` 档刻意保留 40% 原曲，是折中方案，不是干净的纯伴奏。
+- 分离吃 CPU，成功时每曲每会话只跑一次模型：耗时取决于模型、机器与曲目长度；在 6 核 Ryzen 5 4500U 上，30 秒曲目端到端约 11 秒（每个约 6 秒的块约 1.1–1.5 秒），3 分钟曲目约 1 分钟；更弱的机器更慢。worker 的 ONNX 会话使核心峰值内存约 0.8 GiB（实测 795 MiB），分离结束后回落。
+- 会话分段约占每分钟音频 15.5 MB（在 44.1 kHz 立体声曲目上实测；3 分钟曲目约 46 MB）。这比旧版整曲对（实测约 12 MB/分钟）高约 30%，因为每个 15 秒段都带独立的 FLAC 帧头与 ready/manifest 文件。播放器退出时该目录即被删除；运行期间上述会话预算会限制其总大小。Fedora/RHEL 默认把 `/tmp` 挂为 tmpfs，此时预算占用的是内存，空间紧张时请调低 `TER_MUSIC_KARAOKE_SEGMENT_MB`。
+- 单声道曲目、超过 30 分钟的曲目不分离、按原声播放；CUE 子曲目不使用会话分段源。分离失败不会中断播放，状态栏会用界面语言给出原因（ONNX Runtime 自身打印的消息仍是英文技术串）。
+- 只验证了 ONNX Runtime 1.21 的 CPU 执行后端；其它版本可能能加载，但不保证。DNNL 等其它执行后端刻意不启用。
+- 档位非“不启用”时若 ONNX Runtime 或已安装模型变得不可用，分离会失败并继续播原声；界面不会静默改用其它算法。发布包已把运行库装进二进制；不带静态库的源码构建需要系统的 `libonnxruntime`。
+- “karaoke”在本项目里还指一个布局预设和逐字歌词高亮，二者都与本功能无关。
+
+## 远程音乐源
+
+远程源由**前端**负责：前端列出远程目录，把其中的音频逐曲下载到本地缓存，再把缓存里的本地路径交给核心播放；核心从不打开远程 URL（队列契约见 [API_DBUS_en_US.md](../API_DBUS_en_US.md)）。
+
+在 `F2` → **远程设备**（设置页第 6 项）中添加连接：名称、协议（SMB、SFTP、FTP、WebDAV、HTTP）、主机、端口（留空用协议默认端口）、用户名、密码和基础路径。基础路径必填：`/` 表示服务器根目录；SMB 要填共享名加可选子目录，例如 `music/albums`，而不是 `smb://host/music/albums`。HTTP、WebDAV、FTP 有 TLS 开关（https/webdavs/ftps），开启后还会出现“信任自签名证书”开关。SFTP 另有私钥路径、私钥口令和 known_hosts 路径。目录路径/URL 不需要手工补尾斜杠，前端列目录时会自动补上。TLS 是每条连接的显式开关，不按端口判断：非 443 端口的 HTTPS 服务器需要在连接里打开 TLS 并把端口填成实际端口。端口不在 1–65535 或基础路径为空时不能保存；删除连接需要二次确认。
+
+协议说明：
+
+- **SMB** 调用外部 `smbclient` 程序（不走 libcurl），主机、端口、用户名、密码都会传给客户端；密码经临时 0600 认证文件传递，绝不进入 argv。需要安装 Samba 客户端（包名 `smbclient`；Debian/Arch/RPM 的打包元数据将其列为推荐/可选依赖），否则 SMB 连接会明确提示缺少 `smbclient`。文件名含 `;`、`!`、双引号、反斜杠或控制字符时会被拒绝下载，因为 `smbclient -c` 会把它们拆成命令；请在服务器端改名。
+- **SFTP** 校验主机密钥且 fail-closed：必须存在可读的 known_hosts 文件（连接里填的路径，否则 `~/.ssh/known_hosts`），且其中已有该服务器。不会静默地首次信任（TOFU）；请先用 `ssh-keyscan HOST >> ~/.ssh/known_hosts` 写入。私钥与口令可选。
+- **FTP** 先以 MLSD 列目录，失败则退回 LIST。TLS 指隐式 FTPS（`ftps://`，默认端口 990）。
+- **WebDAV** 发送 `PROPFIND`（`Depth: 1`），同时接受带命名空间的 `<D:href>`（Apache/Nextcloud 形状）与无命名空间的响应。
+- **HTTP** 读取 HTML 目录索引（Apache/nginx/python 形状），以链接目标（href）为准而不是显示文本，并解码 HTML 实体。
+- HTTP 与 WebDAV 的认证由 libcurl 协商 Basic、Digest 或 NTLM。开启 TLS 时默认校验证书，除非打开“信任自签名证书”；HTTPS 传输不会被重定向降级为 HTTP。
+
+打开目录会启动后台任务：列出该目录并下载其中的音频文件（只含该目录下的文件，不含子目录），最多每次打开下载 200 首；目录更大时会提示已加载/总数，子目录可分别打开。远程设备页与主界面状态栏都显示进度（`下载中 done/total，失败 n`），`ESC` 可取消当前任务，连接动作菜单提供“取消当前任务”“重试列目录”“重试失败曲目(n)”。每首下载完成后立即交给核心：队列会被这批曲目替换，并从第一首开始播放。
+
+限制：单个远程文件最大 1 GiB，单次列目录最多 32 MiB（20 万条）；连接超时 10 秒，列目录 120 秒，单曲下载 600 秒。单个文件超过上限会被跳过，其余曲目继续；列目录过大或缓存已满则以错误终止任务。下载按需进行（打开哪个目录就下载哪个），没有预取。
+
+缓存位于 `$XDG_CACHE_HOME/ter-music/remote/`（默认 `~/.cache/ter-music/remote/`），按连接与远端路径镜像存放。远程设备页显示缓存用量，可设置上限（默认 2048 MB，`0` = 不限制）并清理未受保护的文件；正在播放、在队列中、已收藏或在历史中的文件会保留。音频旁的 `.lrc` 会随音频一起缓存。
+
+**凭据。** 连接表保存在前端自己的 `remote.xml`（权限 0600）。密码用固定盐 XOR 流做混淆，不是真正加密：能防肉眼查看，防不住能读该文件的人。日志、核心的 `last_opened_path` 和曲库的目录历史只保存脱敏后的 URL，因此从历史里复取的 URL 不再带密码——需要密码的服务器请使用已保存的连接。临时打开远程源时不要把 `user:password@` 写进 URL：URL 会留在 shell 历史与进程列表里。
+
+**已验证范围。** 自动化测试覆盖 HTTP、WebDAV、FTP、FTPS 的 TLS 握手、非 443 端口的 HTTPS、自签名 CA 信任、401/404 以及慢速下载取消。SMB 通过遵循 Samba 命令串解析的假 `smbclient` 验证；SFTP 只验证 known_hosts 的 fail-closed 保护。真实 Samba 服务器、真实 SSH 服务器与 FTPS 数据通道没有条件在测试中覆盖。
+
+TUI 也可以直接打开远程 URL：
+
+```bash
+ter-music -o webdav://host/music/
+```
+
+接受的 scheme 有 `http`、`https`、`ftp`、`ftps`、`sftp`、`smb`、`webdav`、
+`webdavs`（`dav`/`davs` 是别名），且大小写不敏感。
+
+`ter-music play` 与 `ter-music daemon start --open` 会拒绝远程 URL，因为核心只播放本地路径；请在 TUI 中打开远程目录。
+
+## 歌词与封面
+
+- 优先读取内嵌歌词（FFmpeg/APE 标签），没有时读取同名的外部 `.lrc`。
+- LRC 带逐字、行首尾或插值时间戳时，按字高亮。
+- `Ctrl+L` 进入歌词定位模式；`Tab` 在内嵌与外部歌词之间切换。
+- 封面先取内嵌图片，再找同目录的 `cover`/`folder`/`front`/`album` 图片。发布包支持 JPEG、PNG、WebP、BMP、GIF 封面：内嵌图支持 JPEG/PNG/BMP/GIF，同目录图可用 `.jpg`/`.jpeg`/`.png`/`.webp`（WebP 作内嵌附件会被 FFmpeg 拒绝，故走目录封面）。较早的 26.4.1.0 构建在官方 DEB/RPM/AppImage 里无法解码 PNG/WebP/BMP/GIF 封面，现已修复；图片损坏时仍只是“无封面”。
+- 渲染从 256 色回退到 8 色再到黑白；`ter-music cover` 与 `Info.GetCoverArt` 提供盲文、ASCII 或半块字符封面。
+
+## 布局与主题
+
+布局是一棵二叉分栏树，叶子是六种窗格之一，因此主区域始终强制平铺；终端缩放时按千分比重算。预设为 `classic`、`vinyl`、`karaoke`、`visualizer`、`focus`、`stage`、`neon`。
+
+在 `F2` → 界面外观 → 界面布局 中选择或编辑布局。文件：
+
+- 内置：`<prefix>/share/ter-music/layouts/layouts.json`
+- 用户覆盖：`~/.config/ter-music/layouts.json`
+- 开发覆盖：`TER_MUSIC_LAYOUTS=/path/to/layouts.json`
+
+24 套调色板加 1 个自定义颜色槽位负责侧边栏、高亮和边框；每个窗格也可单独设置前景/背景色。完整格式见 [UI_LAYOUTS_en_US.md](../UI_LAYOUTS_en_US.md)。
+
+布局编辑器在编辑期执行非破坏性的最小可读尺寸护栏：每次比例调整、分栏、更换窗格类型与交换都会按当前终端的实际单元格检查（一般窗格约 12×3；歌词 12×2、频谱 8×2、黑胶 8×3），低于下限的改动会吸附到最近的可读比例（无合法值时保持当前布局）并提示。该限制只作用于编辑器——已保存的更小布局仍照旧加载与渲染。
+
+运行时也会适配放不下所选布局的终端：任一可见窗格低于最小可读尺寸时，主区域临时改为 `info` + `controls` 上下分（仍放不下时只留 `controls`），底部提示条始终保留。所选布局与 `layouts.json` 均不改动，终端放大后自动恢复原布局。详见 [UI_LAYOUTS_en_US.md](../UI_LAYOUTS_en_US.md#compact-fallback-on-very-small-terminals)。
+
+### info 窗格
+
+info 窗格按实际可用尺寸排布。曲目信息块与音频格式块按各自内容宽度分列（每列至少 20 列）；某块没有行时把宽度让给另一块。长值以 `…` 结尾省略；窗格高度不足时按重要度保留行——元数据为状态、标题、艺术家、模式、专辑/队列，音频为采样率、位深、比特率、编码——显示顺序保持不变。封面保持 2:1，可缩到 3 行（最多 12 行）；在 设置 → 信息显示 → **封面/文字优先级** 中选择 自动（默认）、文字优先或封面优先。宽而矮的窗格会把一个块的行铺到最多 3 个子列。
+
+### 终端亮/暗自适应
+
+`F2` → 界面外观 → **默认外观模式** 可选 `自动`（默认）、`亮色`、`暗色`；选择存于 `config.xml` 的 `preferences.appearance_mode`（契约版本 10）。`自动` 模式在首帧前先向终端查询背景色（OSC 11），查不到再依次尝试终端自身主题（当前为 deepin-terminal 适配器，只读，最多每 2 秒检查一次文件变化）、XDG 系统外观、`COLORFGBG`、`TERM` 提示（名含 `light`/`dark`），最后保持原有暗色外观——不应答的终端/portal 观感与旧版一致（OSC 11 探测上限约 200ms、portal 读取上限约 120ms，且仅在 `自动` 模式发生）。终端应答会从按键流中移除、绝不进入界面；只有“本程序刚发过查询、仍在等待应答”的窗口内收到的完整应答（BEL 或 ST 终止）才会被当作应答，手工输入同样的字符仍会正常送达（该窗口内最多有界 80ms 的预读）。 `自动` 模式的探测优先级为 OSC 11（终端实际底色，权威）→ 终端主题适配器（当前仅 deepin-terminal，读取其自身配置/配色，优先于桌面偏好）→ XDG 桌面 portal 的 `org.freedesktop.appearance color-scheme`（系统偏好，通过 `SettingChanged` 运行期跟随）→ `COLORFGBG` → `TERM` 提示 → 原有暗色回退；设置页会显示探测来源。终端主题适配器只在 deepin-terminal 下启用，其它终端不会读取该配置、行为保持不变。身份识别优先使用 `TERM_PROGRAM`；仅当其未设置时才查看祖先进程链。前端本地 `~/.config/ter-music/appearance-terminals.json` 可按终端覆盖全局 `preferences.appearance_mode`（全局键仍是默认值，也是 `config.xml` 里唯一持久化的外观键）。内置预设直接适配；用户 `layouts.json` 中与内置预设同名的布局，只有前景色仍等于该预设出厂暗色值时才参与亮色替换——用户改过的值保留，`TER_MUSIC_LAYOUTS` 始终逐字生效。
+
+亮色背景下，出厂主题色与全部 7 个内置预设切换到亮色安全配色，预设内各窗格颜色在 256/16/8 色终端上仍互不相同；暗色配色完全不变。只替换出厂值：你改过的主题色会保留。`~/.config/ter-music/layouts.json` 中的用户布局不会被改写；若其 id 与内置预设同名，且某窗格前景仍等于该预设出厂暗色值，则该前景随亮色变体。因此用户预设副本中未改的出厂值会继续适配（布局编辑器显示存储值，Settings 显示生效值）；你改过的值与 `TER_MUSIC_LAYOUTS` 原样使用。在布局编辑器中保存内置预设会先把当前屏幕上的颜色物化并固定。
+
+终端支持焦点上报时（`自动` 模式启用 `\e[?1004h` 且 terminfo 定义了焦点键），离开再回到窗口会自动重探，无需重启；不支持的终端可用同页的 **重新探测终端背景**。设置页的颜色页会为亮色变体索引显示名称（炭灰、深青、暗琥珀……），出厂默认色显示为“自动（亮/暗）”。探测到的变体属于各前端进程，绝不写入 `config.xml`；外观模式属于共享配置，运行中的 TUI 经既有 `ConfigChanged` 重载路径生效。
+
+## 配置与数据
+
+`$XDG_CONFIG_HOME/ter-music`（默认 `~/.config/ter-music`）：
+
+```text
+config.xml     核心配置
+library.db     SQLite 曲库：曲目、收藏、历史、歌单、目录历史
+remote.xml     远程服务器与缓存上限（仅前端，权限 0600）
+layouts.json   用户布局覆盖
+ui-layout      当前布局 id
+lang/          用户语言包
+help/          用户快速上手文本
+```
+
+远程曲目缓存在 `$XDG_CACHE_HOME/ter-music/remote/`（默认 `~/.cache/ter-music/remote/`），按连接与远端路径镜像存放；同名 `.lrc` 会随曲目缓存。缓存上限与清理入口在“设置 → 远程设备”。封面缓存在 `/tmp/ter-music-cover-*.jpg`，退出时清理。
+
+卡拉 OK 模型随安装包装在 `<前缀>/share/ter-music/models/`（`uvr-mdxnet-3-9662.onnx` 与 `NOTICE.md`），就地使用。`$XDG_DATA_HOME/ter-music/models/uvr-mdxnet-3-9662.onnx`（默认 `~/.local/share/ter-music/models/…`）只是对早期版本手工安装模型的只读回退，绝不写入。旧版整曲伴奏缓存（若存在）位于 `$XDG_CACHE_HOME/ter-music/karaoke/<模型 id>/<曲目哈希>/`（默认 `~/.cache/ter-music/karaoke/`），只读，2048 MB 的 LRU 设置只覆盖它们。会话分段只写 `/tmp/ter-music-karaoke-<uid>-<pid>/`（默认会话预算 512 MB，`TER_MUSIC_KARAOKE_SEGMENT_MB`），进程退出即删除；见[卡拉 OK](#卡拉-ok)。
+
+常用 `config.xml` 键：
+
+| 键 | 取值 |
 | --- | --- |
-| `F1` | 返回主界面 |
-| `F2` | 打开设置视图 |
-| `F3` | 打开播放历史视图 |
-| `F4` | 打开歌单管理视图 |
-| `F5` | 打开收藏视图 |
-| `F6` | 打开关于视图 |
-| `F7` | 语言选择（打开语言选择视图） |
-| `F8` | 帮助（本页面） |
-| `F9` | 退出播放器 |
+| `audio_backend` | 0 自动，1 PulseAudio，2 ALSA，3 PipeWire |
+| `audio_latency_ms` | 输出延迟，20-250 |
+| `volume_percent` | 默认音量，0-100 |
+| `default_playback_speed` | 0.75-3.0 |
+| `default_play_mode` | 0-16 |
+| `ui_language` | `zh_CN`、`en_US`、`zh-PQ` 或已安装的语言包 ID |
+| `karaoke_mode` | 0 不启用，1 人声较弱，2 消除人声；默认 0；档位即开关 |
+| `appearance_mode` | 0 自动（跟随终端），1 亮色，2 暗色 |
+| `resume_last_playback` | 恢复上次曲目与位置 |
+| `stop_core_on_exit` | 1 退出时停止核心，0 继续播放 |
+| `core_exit_when_no_frontend` | 最后一个前端离开 10 秒后退出核心 |
+| `info_cover_priority` | 0 自动，1 文字优先，2 封面优先；默认 0；不提升配置契约版本 |
 
-**备用数字键（按Esc后3秒内输入）**
-| 按键组合 | 功能 |
-| --- | --- |
-| `Esc` + `1` | 返回主界面 |
-| `Esc` + `2` | 打开设置视图 |
-| `Esc` + `3` | 打开播放历史视图 |
-| `Esc` + `4` | 打开歌单管理视图 |
-| `Esc` + `5` | 打开收藏视图 |
-| `Esc` + `6` | 打开关于视图 |
-| `Esc` + `7` | 语言选择（打开语言选择视图） |
-| `Esc` + `8` | 帮助（本页面） |
-| `Esc` + `9` | 退出播放器 |
-| `q` | 退出播放器 |
+配置契约版本为 **12**。版本 12 **删除**了 `preferences.karaoke_feature` 与 `preferences.karaoke_model`：模型随包内置，不再有功能开关与模型选择。以仓库实际版本史为准：契约 4 = 标签 `v2.1.0`（根属性曾是字面量 `"2.2"`，因按整数解析为 2 仍可加载，并由迁移改写一次），7 = 常驻核心，8 = `stop_core_on_exit`，9 = `<keybindings>` 覆盖表**与** `karaoke_mode`（DSP 时代的档位），10 = `preferences.appearance_mode`，12 = 内置 ONNX 模型并删除 DSP 时代的卡拉 OK 键。仓库从未发布过契约 11 的构建，故已发布文件中不可能含这两个被删键。v10 或更早的 `config.xml` 会在新核心首次启动时迁移：文件以 `version="12"` 整份重写，其余键（包括 `karaoke_mode`、主题、路径、均衡器与按键绑定）原样保留；比 v10 更旧的文件还会补上更早迁移的一次性默认值（v4 以下背景 0→-1，v7 以下 `core_exit_when_no_frontend=0`，v8 以下 `stop_core_on_exit=1`，v10 以下 `appearance_mode=auto`）；第二次启动时文件字节级不变。`config get karaoke_feature` 与 `config set karaoke_feature …` 现在按未知键失败，`Config.Set` 会整体拒绝仍含这两个键的补丁。不支持降级：v12 之前的（契约 10）构建读取 v12 文件时（版本属性按整数解析，其自身的迁移块不命中）把被删键视为缺失——卡拉 OK 为不启用——并在下次保存时把版本属性写回 10。升级瞬间若新前端遇到仍在运行的 v12 之前核心，配置镜像按已知键回填（唯一的握手门是 `api_version` 7）；只有载荷仍带被删键时才会整体拒绝，而那只会来自未发布的契约 11 开发构建——重启核心（`ter-music daemon restart`）或重新登录即可自愈。
 
-### 五 播放模式说明
-
-Ter-Music 拥有17种播放模式，分为5组，基础模式始终可用：
-按Enter键打开控制栏的Mode弹出菜单进行选择。
-
-#### 基础模式（始终可用）
-
-| 模式名 | 说明 |
-| -------- | ---- |
-| `Sequential` | 顺序播放，播放到列表末尾停止 |
-| `Single Repeat` | 单曲循环，重复播放当前歌曲 |
-| `List Repeat` | 列表循环，播放完一轮后从头开始 |
-| `Shuffle Once` | 随机一次，不重复随机播放列表中所有歌曲 |
-| `Shuffle Repeat` | 随机重复，随机选择下一首歌曲 |
-
-#### 高级模式（需要数据库库元数据）
-
-| 分组 | 模式 | 说明 |
-| ---- | ---- | ---- |
-| `Folder` | 顺序 / 循环 / 随机 / 随机重复 | 限定在当前目录范围 |
-| `Album` | 顺序 / 循环 / 随机 / 随机重复 | 按专辑标签范围 |
-| `Artist` | 顺序 / 循环 / 随机 / 随机重复 | 按艺术家标签范围 |
-
-**注意：** 高级模式使用SQLite音乐库数据库进行元数据查询。在设置 → 播放模式 → "启用高级播放模式"中开启。
-
-### 六 倍速播放功能
-
-Ter-Music支持倍速播放功能，可根据需要调整音频播放速度：
-
-| 速度档位 | 说明 |
-| -------- | ---- |
-| `0.75x` | 慢速播放，适合仔细聆听或学习 |
-| `1.0x` | 正常速度，默认播放速度 |
-| `1.25x` | 稍快速度，适合加快收听 |
-| `1.5x` | 快速播放，适合快速浏览内容 |
-| `2.0x` | 双倍速，适合高效收听 |
-| `3.0x` | 三倍速，最大速度，适合快速回顾 |
-
-**使用方法：**
-- 在控制区，使用`←`/`→`键选中倍速按钮，按`Space`键即可切换速度
-- 当前速度会显示在倍速按钮上（如"倍速:1.50x"）
-- 播放过程中可随时切换速度，音频会无缝过渡到新速度
-- 默认倍速可在设置菜单（F2）中进行配置
-
-**技术说明：** 倍速调节采用FFmpeg的atempo滤镜实现，可在改变播放速度的同时保持音调不变。
-
-### 七 歌词显示
-本播放器支持自动加载LRC格式歌词，同时支持内嵌歌词：
-- **内嵌歌词优先**：播放器先从音频文件读取内嵌歌词（FFmpeg/APE标签），若无则回退加载外部.lrc文件
-- 歌词文件需与音频文件放在同一目录
-- 歌词文件名需与音频文件名相同，后缀为`.lrc`
-- 示例：`song.mp3` 对应 `song.lrc`
-- **切换歌词来源**：按`Ctrl+L`进入歌词定位模式，再按`Tab`在内嵌/外置歌词间切换
-- 播放器会随播放进度自动高亮显示当前歌词行
-- 若未找到歌词文件，歌词区会显示"No lyrics loaded"
-
-其他程序可通过 D-Bus 歌词接口读取当前 A/B 两行歌词，详细说明见
-[Lyrics API (English)](../API_LYRICS_en_US.md)。
-
-### 八 MPRIS 与歌词 API
-
-编译时启用 D-Bus（`libdbus-1`）后，播放器会在会话总线上注册 MPRIS 媒体会话：
-
-- 主流桌面环境（GNOME Shell、KDE Plasma、Cinnamon、Budgie 等）可显示播放控制和曲目信息。
-- 只要存在专辑封面，就会发布 `mpris:artUrl`，桌面媒体组件可显示封面图。
-- 封面优先读取音频内嵌图片；若没有内嵌图片，则按 `cover`、`folder`、`front`、`album`（不区分大小写，扩展名支持 `.jpg`、`.jpeg`、`.png`、`.webp`）查找同目录封面。
-- 提取后的封面统一保存为受管理的 `/tmp/ter-music-cover-*.jpg` 缓存文件，保留最近 10 首的 MRU 缓存，退出时自动清理。
-
-同一 D-Bus 对象还提供开放歌词接口：接口 `org.yxzl.ter_music.Lyrics`，方法
-`GetLyrics`，信号 `LyricsChanged`。JSON 结构与调用示例见
-[Lyrics API (English)](../API_LYRICS_en_US.md)。
-
-### 九 配置文件
-
-配置文件存储在`~/.config/ter-music/config.xml`，播放器首次启动时会自动创建（如存在v1的config.json会自动迁移）。
-
-**配置项**：
-- `default_startup_path`：默认启动目录
-- `auto_play_on_start`：启动时自动播放（0/1，0为关闭，1为开启）
-- `remember_last_path`：记住上次访问的目录（0/1）
-- `show_album_cover`：显示专辑封面（0/1）
-- `show_lyrics_panel`：显示歌词面板（0/1）
-- `default_playback_speed`：默认播放速度（0.75、1.0、1.25、1.5、2.0、3.0）
-- `default_play_mode`：默认播放模式（0=顺序、1=单曲循环、2=列表循环、3=随机一次、4=随机重复……）
-- `advanced_play_modes_enabled`：启用高级文件夹/专辑/艺术家播放模式（0/1）
-- `lyrics_alignment`：歌词对齐方式（0=居左、1=居中、2=居右）
-- `clear_history_on_startup`：启动时清空播放历史（0/1）
-- `resume_last_playback`：从上次位置继续播放（0/1）
-- `seamless_preload`：在当前曲目末尾预解码下一曲，实现无缝播放（0/1）
-- `ui_language`：界面语言（字符串ID："zh_CN"、"en_US"等，通过F7语言视图设置）
-- `volume_percent`：默认音量百分比（0-100）
-- `audio_latency_ms`：输出时延（毫秒）
-- `audio_backend`：音频后端（0=自动、1=PulseAudio、2=ALSA、3=PipeWire）
-- `sort_mode`：排序模式（0=默认、1=标题、2=艺术家、3=专辑、4=文件名）
-- `cue_encoding`：CUE文件字符编码（0=自动、1=UTF-8、2=GB18030、3=GBK、4=BIG5、5=Shift-JIS）
-- `remote_connections`：保存的远程服务器连接（SMB/SFTP/FTP/WebDAV）
-- 颜色主题设置：24套预设主题 + 1个自定义槽位，所有界面元素的前景色、背景色
-- 均衡器设置：10段增益、前置放大、启用/禁用
-
-播放器会自动保存配置，修改后立即生效。
-
-### 5.9.1 语言包系统
-
-Ter-Music 使用基于 XML 的国际化（i18n）系统。内置语言包位于源码树的 `data/lang/` 目录，安装后位于 `TER_MUSIC_DATA_DIR/lang/`。
-
-**语言包格式：**
+只有改动过的按键会写入 `config.xml`：
 
 ```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<lang id="en_US" name="English (US)">
-  <string key="general.yes">On</string>
-  <string key="general.no">Off</string>
-  <!-- ... 更多字符串条目 ... -->
-</lang>
+<keybindings>
+  <binding action="track.next" key="]"/>
+  <binding action="track.prev" key="["/>
+</keybindings>
 ```
 
-- 根元素为 `<lang>`，属性 `id` 为语言标识（如 "zh_CN"），`name` 为显示名称。
-- 每个可翻译字符串为一个 `<string>` 元素，`key` 属性为键名，元素内容为译文。
-- 键名采用点号分层约定：`模块.子模块.名称`（如 `sidebar.settings.theme`、`menu.help`）。
+保留键为 `F1`-`F9`、`q`/`Q`、`Tab`/`Shift+Tab`。动作 ID 用 `ter-music keys list` 查，文件用 `ter-music keys check` 校验。
 
-**查找优先级（从高到低）：**
+语言包是 XML 文件（`<lang id="..." name="...">`，内含 `<string key="...">`），放在 `~/.config/ter-music/lang/`，或在 `F7` 语言视图中用 `A` 安装 `.tar.gz`、用 `D` 删除。内置语言包：`zh_CN`、`en_US`、`zh-PQ`。
 
-1. `~/.config/ter-music/lang/<id>.xml` — 用户自定义覆盖
-2. `TER_MUSIC_DATA_DIR/lang/<id>.xml` — 编译期安装前缀
-3. `/usr/share/ter-music/lang/<id>.xml` — 系统全局安装
-4. `<exe_path>/../share/ter-music/lang/<id>.xml` — 相对于可执行文件
-5. `data/lang/<id>.xml` — 开发/运行目录
-6. 源码树 `data/lang/<id>.xml`
+## 集成
 
-要添加新语言，按上述格式创建 `<id>.xml` 文件，放入任一搜索路径（推荐 `~/.config/ter-music/lang/`）。该语言将自动出现在 F7 语言选择视图中。
+编译时启用 D-Bus 后，MPRIS 以 `org.mpris.MediaPlayer2.ter_music` 发布在 `/org/mpris/MediaPlayer2`。同一对象还提供：
 
-#### 5.9.2 tar.gz 语言包分发规范
+| 接口 | 用途 |
+| --- | --- |
+| `cn.org.huansoft.ter_music.Info` | 曲目、进度、封面、歌词行、信息块 |
+| `cn.org.huansoft.ter_music.Control` | 传输、跳转、音量、倍速、模式、消人声、退出 |
+| `cn.org.huansoft.ter_music.Queue` | 核心的本地路径队列 |
+| `cn.org.huansoft.ter_music.Config` | 配置读写 |
+| `cn.org.huansoft.ter_music.Lyrics` | 歌词行与逐字时间 |
 
-语言包也可通过 `.tar.gz`（或 `.tgz`）压缩包形式分发，方便共享和一键安装。在语言选择视图中按 `A` 键安装，按 `D` 键删除已添加的用户语言包。
+`Info.GetInfo` 返回 `core.api_version`（当前 7）。详见 [API_DBUS_en_US.md](../API_DBUS_en_US.md) 与 [API_LYRICS_en_US.md](../API_LYRICS_en_US.md)。`Control.SetKaraoke` 无条件接受 0–2 档（档位即开关，越界回 `false`），`Control.GetKaraoke` 恒回当前档位，`ter-music karaoke` 读取或修改它——见[卡拉 OK](#卡拉-ok)。
 
-**压缩包内容：**
+## 开发
 
-| 文件 | 必需 | 说明 |
-|------|------|------|
-| `lang.xml` | 是 | 语言数据文件（格式见 §5.9.1） |
-| `help.txt` | 否 | 该语言的快速入门帮助文本 |
+| 层 | 职责 |
+| --- | --- |
+| 核心（`daemon`） | 音频设备、解码、传输、路径队列、当前曲目信息、配置 |
+| 前端（TUI/CLI） | 曲库、扫描、歌单、收藏、历史、远程源、界面 |
 
-只有文件名称为 `lang.xml` 和 `help.txt` 的文件会被提取，其余文件将被自动忽略。文件仅按基本名称匹配，可位于 tar 包内的任意子目录中。
-
-**规格要求：**
-
-| 属性 | 值 |
-|------|-----|
-| 文件扩展名 | `.tar.gz` 或 `.tgz` |
-| 归档格式 | POSIX/USTAR（标准 `tar` 格式） |
-| 压缩方式 | gzip |
-| 单文件大小上限 | 50 MB |
-| 字符编码 | UTF-8 |
-| 压缩级别 | 任意（gzip 兼容即可） |
-
-**创建语言包：**
+源码位于 `src/cn.org.huansoft.ter-music/<module>/`；公共头文件位于 `include/cn.org.huansoft.ter-music/<module>/`。
 
 ```bash
-# 最小化——仅语言数据
-tar -czf mylanguage.tar.gz lang.xml
-
-# 附带帮助文本
-tar -czf mylanguage.tar.gz lang.xml help.txt
-
-# 文件可在子目录中，仅基本名称起作用
-tar -czf mylanguage.tar.gz some/dir/lang.xml some/dir/help.txt
+mkdir -p build/debug
+cd build/debug
+cmake -DCMAKE_BUILD_TYPE=Debug ../..
+make -j"$(nproc)"
+cd ../..
+./scripts/test/run-unit-tests.sh
 ```
 
-**安装路径：**
+CI 对每次改动运行确定性门禁，包括下列各项；真实模型的全量卡拉 OK e2e 在独立的 advisory 作业中运行、不阻断合并，发布机与 nightly 才是最终质量判定（见 [BUILD_GUIDE.md](../BUILD_GUIDE.md) §9.5）：
 
-通过语言视图（`A` 键）安装后，提取的文件被放置到：
-- `~/.config/ter-music/lang/<id>.xml` — 语言数据
-- `~/.config/ter-music/help/help-quickstart-<id>.txt` — 帮助文本（若包含 `help.txt`）
+| 门禁 | 规则 |
+| --- | --- |
+| `scripts/test/check-core-purity.sh` | 核心不含内容或远程源符号 |
+| `scripts/test/check-ui-purity.sh` | UI 只能通过 `player` 门面访问播放 |
+| `scripts/test/check-config-ownership.sh` | 核心是 `config.xml` 的唯一写入者 |
+| `scripts/test/check-package-identity.sh` | 各打包位置的应用 ID 与版本一致 |
+| `scripts/test/check-c-strings.sh` | C 代码不得硬编码中文，文案走 i18n key |
+| `scripts/test/package-layout-check.sh`（`TM_LAYOUT_STATIC_ONLY=1`） | `/opt/apps` 前缀、`/usr` 链接、模型常量与接线，不构建软件包 |
+| no-D-Bus 构建（无 D-Bus） | 可选 D-Bus 的构建可编译、链接并启动 |
 
-语言 `<id>` 从 `lang.xml` 中 `<lang>` 根元素的 `id` 属性读取。
+## 故障排查
 
-**校验流程：**
+- **没有声音：** 确认 PipeWire、PulseAudio 或 ALSA 正在运行；后端按此顺序探测。显式选择的后端在播放失败时会回退到下一个可用后端。可在“设置 → 音频”中切换。
+- **卡顿或爆音：** 在设置中调高输出延迟（20、40、60、80、100、120、150、200 或 250 ms）。
+- **中文乱码：** 使用 UTF-8 locale 和 UTF-8 终端；`locale` 应显示 `LC_CTYPE=UTF-8`。
+- **封面不显示：** 先读内嵌图（JPEG/PNG/BMP/GIF），再读曲目旁名为 `cover`、`folder`、`front`、`album` 的 `.jpg`/`.jpeg`/`.png`/`.webp`；较早的 26.4.1.0 构建在官方包中无法解码 PNG/WebP/BMP/GIF 封面，若内嵌 PNG/BMP 或 WebP 目录封面被忽略，请使用当前构建。
+- **AppImage 里不弹文件对话框：** 打包的对话框起不来时会自动回退到手输路径；若仍看不到，检查终端日志（`GUI dialog failed` / `falling back to TTY`），在宿主机安装 `zenity` 或 `kdialog`，或用 `TERM_MUSIC_FILE_CHOOSER=zenity|kdialog|tty` 强制后端。
+- **Linyaps 里 TUI 出现重复或错乱的行：** 即上文 Linyaps 一节所述 ll-box ≤ 2.3.5 冷启动重放。守卫在检测到写入突发或背压证据时会整屏重绘；没有证据时不再按计时器重绘，损坏可能要等到终端缩放、切换视图或出现新证据才被覆盖。
+- **编译时找不到头文件：** 安装上面依赖的 `-devel`/`-dev` 包。
+- **远程目录列不出来：** 检查协议、主机、端口与基础路径（SMB 要填 `共享名/子路径`）；SMB 需要安装 `smbclient`；SFTP 需要可读的 known_hosts；https/webdavs/ftps 需要打开 TLS。页面会显示本地化原因，连接动作菜单里有“重试列目录”。
+- **远程曲目下载失败：** 页面显示 `失败 n` 与首条错误；排除原因（网络、权限、磁盘空间）后使用“重试失败曲目(n)”，已缓存的曲目不会重复下载。单文件超过 1 GiB 或缓存已满会在该曲停止；可在远程设备页提高上限或清理缓存。
+- **远程目录下载到一半停了：** 单次打开最多下载 200 首；请进入子目录分别打开。
+- **从目录历史重新打开远程 URL 时认证失败：** 入库的 URL 已脱敏（设计上不含密码）；需要密码的服务器请使用远程设备页里保存的连接。
+- **CUE 分轨不显示：** `.cue` 必须与音频文件同名；文字乱码时在设置中改 CUE 编码。
+- **曲库为空：** 按 `M` 打开曲库浏览器并扫描或重新扫描；数据库是配置目录下的 `library.db`。
+- **状态栏提示内置模型不可用：** 安装包应已把模型装到 `<前缀>/share/ter-music/models/uvr-mdxnet-3-9662.onnx`。源码构建未传 `-DTER_MUSIC_BUNDLED_MODEL` 时不安装模型；文件损坏则大小/SHA-256 校验不通过。发布包已把 ONNX Runtime 装进二进制；源码构建还需要系统库（`libonnxruntime.so.1.21`、`.so.1` 或 `.so`）。状态栏会用界面语言说明原因（缺失、校验失败、运行库不可用），档位仍可设置，播放继续原声。路径在打开时做大小检查，整文件 SHA-256 在后台校验；修复或替换文件会让缓存失效，无需重启播放器（使用系统库的源码构建须已安装该库）。不会回退到任何旧的内置算法。
+- **首次起播会等待，或回退原声：** 档位非“不启用”且曲目没有缓存时，会先等首段伴奏就绪（约 7–10 秒，总计最多 30 秒；起播位置不为 0 时最多 8 秒），状态栏显示准备进度。等待超时或分离失败（模型/缓存不可用）则按原声播放；单声道、超过 30 分钟与 CUE 子曲目不经等待、直接播原声（CUE 命中旧版整曲缓存时仍用缓存）。
+- **卡拉 OK 分离总是失败：** 超过 30 分钟的曲目会拒绝分离，单声道曲目与 CUE 子曲目不分离，内置模型缺失或损坏、或缺少 ONNX Runtime 也会失败；状态栏会说明原因。见[卡拉 OK](#卡拉-ok)。
 
-程序在导入时会执行以下验证：
-1. 拒绝非普通文件和非 `.tar.gz`/`.tgz` 扩展名
-2. 提取 `lang.xml` 并解析为 XML
-3. 验证根元素为 `<lang>` 且 `id` 属性非空
-4. 拒绝覆盖内置语言（`zh_CN`、`en_US`）的压缩包
-5. 执行 50 MB 单文件大小上限检查
+## 许可
 
-验证通过后，该语言将立即出现在语言选择视图中。用户安装的语言在界面上与内置语言有明确区分。
+GPL-3.0-only，见 [LICENSE](../../LICENSE)。
 
-**注意：** 如果 `~/.config/ter-music/lang/` 中已存在相同 `<id>` 的语言包，安装新的 tar.gz 会静默覆盖。如需恢复被误删的内置语言，请重新安装程序。
+随包内置的 UVR-MDX-NET 3 模型以 MIT 分发（见 [models/NOTICE.md](../../resources/models/NOTICE.md)）；发布二进制静态链接以 LGPL-2.1-or-later 发布的 FFmpeg 构建（未启用 `--enable-gpl`），官方包还静态链接以 MIT 发布的 ONNX Runtime；完整声明与源码获取方式见 `debian/copyright`。
 
-### 十 数据存储位置
+Ter-Music 只是播放工具，不提供、不托管、不分发音频内容；请自行确保所播放文件的合法性。
 
-所有用户数据均存储在`~/.config/ter-music/`目录下：
-```
-~/.config/ter-music/
-├── config.xml       # 配置文件（v2.2 XML格式，libxml2解析）
-├── library.db       # SQLite数据库（音乐库、收藏、歌单、历史）
-├── queue.txt        # 播放队列持久化
-├── lang/            # 用户语言包目录（覆盖内置翻译）
-└── config.json.bak  # v1配置文件首次迁移时的自动备份（如有）
-```
+## 作者
 
-**注意：** v1.0的JSON存储（config.json、独立的favorites、history、dir_history、playlists/目录）已全部替换为SQLite数据库library.db。首次启动v2.0时会自动迁移。
+浣软科技（HuanSoft）· <yxzl666xx@outlook.com>
 
-专辑封面不再存于 `~/.config/ter-music/`。提取的封面是受管理的临时 JPEG
-文件，位于 `/tmp/ter-music-cover-*.jpg`，保留最近 10 首，退出时删除。
+## 致谢
 
-### 十一 常用操作流程
-**示例：初次使用方法**
-1. 启动播放器：
-   ```bash
-   ter-music
-   ```
-2. 按`O`键打开文件夹，输入你的音乐目录路径，例如：
-   ```
-   /home/yourname/Music
-   ```
-3. 播放器会扫描目录中的所有音频文件，并显示在歌单区域
-4. 用`↑` `↓`键选择想要播放的歌曲，按`Space`键开始播放
-5. 若有对应的歌词文件，会自动加载并在右侧同步显示
-6. 用`,`和`.`键可分别后退/前进5秒播放进度
-
-**示例：将歌曲加入收藏**
-1. 在歌单区选中想要收藏的歌曲
-2. 按`F`键，底部状态栏会显示"Added to favorites!"
-3. 按`F5`键可查看所有收藏的歌曲
-4. 在收藏视图中，可选择歌曲播放
-
-**示例：创建自定义歌单**
-1. 按`F4`键进入歌单管理视图
-2. 选择"Create New Playlist"
-3. 输入歌单名称
-4. 返回主界面，在歌单中选中歌曲，按`A`键加入自定义歌单（从弹出列表中选择）
-
-**示例：浏览音乐库**
-1. 按`M`键进入音乐库浏览器
-2. 用`↑`/`↓`导航：首页 → 艺术家 → 专辑 → 曲目
-3. 在艺术家上按Enter查看其专辑，在专辑上按Enter查看曲目
-4. 在曲目上按Enter即可播放
-5. 再次按`M`或按`Esc`返回文件夹浏览模式
-
-**示例：管理播放队列**
-1. 在文件浏览中选中歌曲，按`a`键追加到队列
-2. 按`Tab`键切换至队列视图查看有序列表
-3. 用`J`/`K`键重排曲目顺序，`d`键移除曲目，`D`清空全部
-4. 在队列条目上按Enter即可播放
-5. 再次按`Tab`返回文件浏览
-
-### 十二 快捷键速览
-| 分类 | 按键 | 功能 |
-| --- | --- | --- |
-| **全局** | `q` | 退出播放器 |
-|  | `F1` | 返回主界面 |
-|  | `F2` | 设置 |
-|  | `F3` | 播放历史 |
-|  | `F4` | 歌单管理 |
-|  | `F5` | 收藏 |
-|  | `F6` | 关于 |
-|  | `F7` | 语言选择（打开语言选择视图） |
-|  | `F8` | 帮助 |
-|  | `F9` | 退出播放器 |
-|  | `Esc` | 返回/后退 |
-| **焦点** | `C` | 焦点切换到控制区 |
-|  | `L` | 焦点切换到歌单区 |
-|  | `Tab`/`Shift+Tab` | 切换文件/队列视图 |
-| **歌单/浏览** | `↑`/`↓` 或 `j`/`k` | 选择上/下一曲 |
-|  | `Space`/`Enter` | 播放选中的歌曲 |
-|  | `O` / `o` | 打开文件夹 |
-|  | `F` / `f` | 加入收藏列表 |
-|  | `a` | 追加到队列 |
-|  | `A` | 加入自定义歌单 |
-|  | `i` | 插入为队列下一首 |
-|  | `I` | 追加文件夹到歌单 |
-|  | `d` | 从队列移除 |
-|  | `D` | 清空整个队列 |
-|  | `J` | 在队列中下移 |
-|  | `K` | 在队列中上移 |
-|  | `S` 或 `/` | 启用拼音搜索功能 |
-|  | `M` | 切换音乐库浏览器 |
-|  | `n` | 下一曲 |
-|  | `p` | 上一曲 |
-|  | `h` | 显示历史弹出窗口 |
-|  | `1`-`5` | 快速设置播放模式 |
-| **控制** | `←`/`→` | 选择控制按钮 |
-|  | `Space` | 触发控制按钮/打开弹出菜单 |
-|  | `,` | 后退5秒 |
-|  | `.` | 前进5秒 |
-|  | `Ctrl+L` | 进入/退出歌词定位模式 |
-| **歌词** | `Ctrl+L` | 进入/退出歌词定位模式 |
-|  | `↑`/`↓` | 选择上/下一句歌词（定位模式中） |
-|  | `Enter`/`Space` | 跳转到选中的歌词行（定位模式中） |
-
-### 十三 终端窗口大小调整
-本播放器支持终端窗口大小调整，修改窗口尺寸时，播放器会自动重置布局并重新绘制界面。
-
-### 十四 退出播放器
-退出方法有三种：
-- 在主界面按`q`键
-- 按`Ctrl+C`/`Ctrl+D`/`Ctrl+\`（播放器会优雅退出，支持SIGHUP/SIGTERM/SIGINT信号）
-- 在选项菜单中选择"Exit"（即`F9`键）
-
-## 第六章 技术架构
-本播放器采用模块化设计。**源文件**位于 `src/org.yxzl.ter-music/<module>/` 目录；**公开头文件**位于 `include/org.yxzl.ter-music/<module>/` 目录。
-
-核心代码模块如下：
-
-- **main/**: 程序入口，命令行参数解析
-- **ui/**: 用户界面子系统 — 渲染、布局、输入处理
-  - **ui.c**: 主事件循环、视图切换、输入分发
-  - **controls.c**: 控制栏（播放/暂停/上/下/音量/速度/模式弹出菜单）
-  - **settings.c**: 设置视图（侧边栏 + 右侧选择菜单）
-  - **menus.c**: 菜单栏、功能键处理（F1-F9）、弹出菜单管理
-  - **playlist_render.c**: 文件浏览与播放队列视图渲染
-  - **playlist_view.c**: 歌单管理视图
-  - **favorites.c**: 收藏视图
-  - **history.c**: 播放历史视图
-  - **info_view.c**: 关于视图
-  - **help_view.c**: 帮助视图
-  - **language_view.c**: 语言选择视图（i18n语言包浏览器）
-  - **layout.c**: 终端布局管理（窗口大小调整）
-  - **progress_ui.c**: 进度条渲染（弹出菜单激活时暂停UI）
-  - **visualizer.c**: 音频频谱可视化
-  - **lyrics.c**: 歌词加载、解析、同步显示（支持内嵌歌词）
-  - **image_loader.c**: 专辑封面图片加载处理（PNG/JPEG）
-  - **braille_art.c**: 盲文点阵渲染，在终端显示专辑封面
-  - **dialog.c**: 对话框
-  - **mouse.c**: 鼠标交互处理
-  - **scrollbar.c**: 滚动条复用模块
-  - **utf8.c**: UTF-8字符串工具函数
-  - **util.c**: 共享UI工具函数（侧边栏、调色板等）
-- **audio/**: 音频引擎 — 解码、播放、DSP
-  - **audio.c**: 核心音频控制、音量管理、播放模式切换、后端管理
-  - **playback_thread.c**: 独立播放线程、FFmpeg解码循环、播放结束处理
-  - **segment_buffer.c**: PCM数据环形缓冲区，控制RSS内存约20MB
-  - **play_queue.c**: 播放队列（Fisher-Yates洗牌、17种播放模式导航）
-  - **atempo.c**: FFmpeg atempo滤镜，变速播放
-  - **equalizer.c**: 10段ISO图示均衡器，双二阶IIR滤波器
-  - **audio_visualizer.c**: 基于FFT的频谱数据提取，供可视化使用
-  - **backend_ops.c**: 统一后端操作接口（音量、延时、设备初始化）
-  - **backend/pipewire.c**: PipeWire音频输出（dlopen运行时加载，无编译时依赖）
-  - **backend/pulse.c**: PulseAudio音频输出
-  - **backend/alsa.c**: ALSA音频输出
-- **playlist/**: 歌单加载、元数据、CUE解析
-  - **playlist.c**: 目录扫描（**递归**子目录扫描）、元数据读取（FFmpeg + APEv2标签）、CUE文件检测、专辑封面提取与 MRU 封面缓存、同目录封面回退
-  - **cue_parser.c**: CUE文件逐行解析器，支持分轨播放
-  - **encoding.c**: CUE文件编码自动检测与转换（iconv）
-  - **ape_tag.c**: 原生APEv2标签解析器，增强元数据提取
-- **library/**: SQLite音乐库
-  - **library.c**: 数据库模式（tracks + FTS5全文搜索、收藏、历史、歌单）、扫描引擎、CRUD操作
-  - **browser/browser.c**: 音乐库浏览器UI（艺术家 → 专辑 → 曲目导航）
-- **config/**: 配置子系统
-  - **config.c**: XML配置加载/保存（libxml2、schema v2.2）
-  - **migration.c**: v1 config.json → v2 config.xml 迁移
-  - **schema.h**: XML元素/属性常量定义
-  - **crypto.c**: 远程连接密码加密解密处理
-- **remote.c**: 远程音乐播放（SMB/SFTP/FTP/WebDAV/HTTP协议）
-- **media_session.c**: MPRIS D-Bus 媒体会话、专辑封面 URL 与歌词 API 集成（可选）
-- **search.c**: 异步搜索功能（支持拼音搜索）
-- **logger.c**: 日志记录子系统
-
-## 第七章 开源协议
-本项目遵循GNU General Public License v3.0开源协议。你可以自由使用、修改、分发本项目，但修改后的衍生作品必须同样遵循该协议开源，不得闭源。
-
-## 第八章 免责声明
-
-Ter-Music 是一款纯粹的音频播放工具，本身不提供、不托管、不分发任何音频文件或其他受版权保护的内容。用户必须自行提供合法获取的音频文件。本软件的本地播放与远程播放功能，仅设计用于播放用户合法获得的媒体文件。
-
-与本软件所播放的音频内容相关的所有版权及知识产权，均归其各自权利人所有。因使用本软件播放音频内容而产生的任何版权纠纷，概由使用者自行承担全部责任。开发者对因使用本软件引起的任何版权或其他法律问题不承担任何责任。
-
-## 第九章 开发者
-- **开发者**：浣软科技（HuanSoft）
-- **邮箱**：<yxzl666xx@outlook.com>
-- **项目仓库**：<https://github.com/HuanSoft-Open-Source-Community/ter-music.git>
-
-## 第九章 致谢
-在此诚挚感谢以下贡献者的帮助：
-
-- **@guanzi008** - 深入优化多项功能：添加Debian打包元数据、实现可选MPRIS媒体会话集成、完善DEB打包、修复UTF-8输入问题、优化设置引导、支持鼠标交互、规整歌单管理、优化目录排序、修复播放中断问题、提升性能、美化频谱显示、优化中文界面展示
-- **@Zeta** - 拓展Arch Linux平台支持
-
-## 第十章 贡献指引
-如果你有问题或改进建议，欢迎提交Issue和Pull Request，我们非常欢迎。
-
-## 第十一章 常见问题解答
-**问题：没有声音输出**
-- 音频后端按 PipeWire → PulseAudio → ALSA 顺序自动检测。运行 `pactl info` 或 `pw-cli info` 查看哪个服务正在运行
-- 检查扬声器音量是否开启
-- 如果使用PipeWire，确保 `pipewire` 和 `wireplumber` 服务正在运行
-- 如果使用PulseAudio，执行 `systemctl status pulseaudio` 验证
-- 也可以在设置界面（F2）→ 音频后端中手动切换
-
-**问题：播放音质不佳、声音断断续续或有杂音**
-- 不同机器的音频设备性能不同，默认的输出时延参数可能不适合您的设备
-- 请尝试在设置界面（按`F2`进入设置）中调高"输出时延"的值，或直接编辑配置文件`~/.config/ter-music/config.xml`中的`audio_latency_ms`字段
-- 时延值可调范围为20-250毫秒，建议每次增加10毫秒逐步测试，直至播放恢复正常
-- 若调高时延后仍有问题，可检查PipeWire/PulseAudio配置或更新音频驱动
-
-**问题：中文显示乱码，或CJK字符显示为方块**
-- 确保终端使用UTF-8编码
-- 检查系统locale设置：执行`locale`命令应显示`LC_CTYPE=UTF-8`相关内容
-- 若在tty终端中CJK字符仍乱码，可更换为kmscon终端，其对东亚字符的支持更好
-
-**问题：编译时找不到头文件**
-- 确保安装了所有依赖的开发包（详见第三章）
-- 多数系统会将开发包和运行包分开，需安装带*-devel或*-dev后缀的包
-
-**问题：无法打开某些音频文件**
-- 确认你的FFmpeg版本支持该音频格式
-- 新版FFmpeg支持的格式更全面，建议升级
-
-**问题：CUE分轨不显示**
-- 确保.cue文件与音频文件同名（如 `album.flac` + `album.cue`）
-- 如果CUE文字显示乱码，在设置 → CUE字符编码中更改编码（中文内容尝试GBK，日文尝试Shift-JIS）
-
-**问题：音乐库没有显示我的所有音乐**
-- 按`M`键进入音乐库浏览模式，检查 `~/.config/ter-music/` 下是否存在 `library.db`
-- 音乐库在启动时扫描，如果你添加了新音乐，重启程序可触发重新扫描
-- 音乐库现在支持**递归目录扫描**，可以嵌套子目录结构
+- **@guanzi008**：Debian 打包、MPRIS、UTF-8 输入、鼠标与界面修复。
+- **@Zeta**：Arch Linux 打包。
+- **Ultimate Vocal Remover GUI（UVR）** 及其作者 Anjok07、TRvlvr 与贡献者：ter-music 把未经改动的 UVR-MDX-NET 3 人声分离模型作为数据文件随包分发，按[卡拉 OK](#卡拉-ok)所述的 MIT 条款署名使用。

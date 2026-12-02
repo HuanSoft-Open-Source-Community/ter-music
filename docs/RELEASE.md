@@ -1,154 +1,275 @@
-# Ter-Music 发布流程（本地真实发行版构建 + 手动上传）
+# Ter-Music 发布与验收流程
 
-> 2026-08 起，Release 不再由 GitHub Actions 自动打包（`.github/workflows/release.yml` 已移除）。
-> 打包改为在**真实的 Debian / Fedora / Deepin 机器**上原生构建（不依赖 Docker），再手动上传到 GitHub Release。
-> GitHub Actions 仅保留 CI（`.github/workflows/ci.yml`，编译检查）。本地 Docker 构建体系（`scripts/docker/`、Dockerfiles、`launch-auto-build.sh`）未受影响，仍可作替代方案使用。
+本流程只使用仓库内的打包系统。版本号由 `-v/--version` 指定（必填），打包脚本不读取 git tag，
+也不自动探测 `types.h`。
+默认产出源码包与调试包；不需要时传入 `--without-source` / `--without-debuginfo` 关闭。
 
-## 版本准备
+## 〇、本次发布决定（26.4.1.0）
 
-1. 更新 `include/org.yxzl.ter-music/types.h` 中的 `APP_VERSION`（例如 `"v2.1.1"`）。
-2. Git tag 名必须与 APP_VERSION 一致（`vX.Y.Z` 格式），发布时按此打 tag。
-3. 确认 CI 全绿：`gh run list --workflow ci.yml`。
+| 项 | 决定 |
+| --- | --- |
+| 版本 | 应用 `26.4.1.0`（`APP_VERSION` = `v26.4.1.0`），包版本 `26.4.1.0-1` |
+| tag 名 | `v26.4.1.0`（验收通过后打在最终发布提交上；构建不依赖 tag） |
+| 发布产物 | 1 个 DEB、4 个 RPM（EL7–10）、1 个 AppImage、1 个 AUR 包；源码包/调试包默认产出 |
+| UAB / layer | **本次缓发**：等上游 linyaps-box PR #295 的修复释出后再发布（ll-box ≤ 2.3.5 冷启动重放问题） |
+| AUR | 本轮只做本地验收，**不投递**；`_commit` 临时钉在 `32737f0`，投递前改为最终发布提交 |
+| GitHub Release | 人工上传（GitHub Release workflow 已于 2026-08-17 移除） |
+| 合并 | 合入 `testing`（保留 merge 痕迹）；**不合 master** |
+| 执行人 | 文档：docs-release；构建：build-release；独立验收：verifier；提交/tag/上传/投递：captain 按人工确认执行 |
 
----
+发布顺序固定为：**代码与文档收口 → 提交 → 全矩阵重建 → 独立验收 → 打 tag → 上传 GitHub
+Release → （决定投递时）AUR**。任何一步失败都停在上一步，不得用旧产物补位。
 
-## 一、Debian 机器构建 .deb
-
-在真实的 Debian（推荐 Debian 13）机器上执行：
-
-```bash
-# 构建工具链与开发库
-sudo apt install -y \
-    build-essential cmake pkg-config \
-    dpkg-dev fakeroot devscripts \
-    libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev \
-    libswresample-dev libswscale-dev libpng-dev libjpeg-dev \
-    libpulse-dev libncursesw5-dev libcurl4-openssl-dev libxml2-dev \
-    libsqlite3-dev libdbus-1-dev zlib1g-dev
-
-# 构建（原生模式，不使用 Docker）
-bash scripts/build/build-deb.sh -v X.Y.Z -a amd64
-```
-
-产物：
-
-- `build/deb/amd64/ter-music_X.Y.Z-1_amd64.deb`
-- 源码包：`build/deb/source/ter-music_X.Y.Z-1.dsc`、`ter-music_X.Y.Z.orig.tar.gz`、`ter-music_X.Y.Z-1.debian.tar.xz`
-
----
-
-## 二、Fedora 机器构建 .rpm
-
-在真实的 Fedora（推荐 Fedora 40+）机器上执行：
+## 一、准备版本
 
 ```bash
-# 构建工具链与开发库
-sudo dnf install -y \
-    gcc make cmake pkgconf-pkg-config rpm-build \
-    ffmpeg-free-devel libpng-devel libjpeg-turbo-devel \
-    pulseaudio-libs-devel ncurses-devel libcurl-devel libxml2-devel \
-    sqlite-devel alsa-lib-devel pipewire-devel dbus-devel zlib-devel
-
-# 构建（原生模式，不使用 Docker）
-bash scripts/build/build-rpm.sh -v X.Y.Z -a x86_64
+./scripts/build/launch-auto-build.sh -v 26.4.1.0 -t deb,rpm,appimage
 ```
 
-产物：
+- 版本格式为 `<yy>.<q>.<x>.<y>`（年、季、线、修正）；三段会自动补 `.0`，也接受 `v` 前缀。
+- 二进制 `APP_VERSION` 由 CMake 的 `-DTER_MUSIC_VERSION=<V>` 注入，与包版本一致。
+- `types.h`、`CMakeLists.txt`、`PKGBUILD pkgver`、`debian/changelog` 顶部、RPM spec 默认
+  `_version` 保持同一个开发默认值；打包时以 `-v` 为准，构建脚本会在临时副本里重写
+  `debian/changelog` 与 `PKGBUILD` 的版本。
+- 本次发布**不构建 UAB**：`launch-auto-build.sh` 的默认类型仍含 `linyaps`，发布构建请显式传
+  `-t deb,rpm,appimage`；`build-linyaps.sh` 保留在仓库中供上游修复释出后使用。
 
-- `build/rpm/x86_64/ter-music-X.Y.Z-1.<dist>.x86_64.rpm`（`<dist>` 如 `.fc41`）
-- 对应 `.src.rpm`
+## 二、默认产物
 
----
+| 类型 | 数量 | 路径 |
+| --- | --- | --- |
+| DEB | 1 | `build/deb/amd64/cn.org.huansoft.ter-music_<V>-1_amd64.deb` |
+| RPM | 4 | `build/rpm/el7|8|9|10/x86_64/cn.org.huansoft.ter-music-<V>-1.el<N>.x86_64.rpm` |
+| AppImage | 1 | `build/appimage/x86_64/ter-music-<V>-x86_64.AppImage` |
+| AUR | 1 | `build/aur/x86_64/cn.org.huansoft.ter-music-<V>-1-x86_64.pkg.tar.zst` |
+| ~~Linyaps UAB~~ | 0 | 本次缓发，不在 `build/release/` 清单内 |
+| ~~Linyaps layer~~ | 0 | 本次缓发，不在 `build/release/` 清单内 |
 
-## 三、Deepin 机器构建 linyaps（linglong）
+所有产物同时复制到 `build/release/`。
 
-在真实的 Deepin（推荐 Deepin V25）机器上执行：
+- DEB 在 Debian 10（glibc 2.28）中构建，覆盖 Debian 10/11/12/13 与 Ubuntu
+  20.04/22.04/24.04/26.04。
+- 仅 FFmpeg 静态；构建镜像已启用 FFmpeg 的 FLAC encoder/muxer（内置消音写 `.flac` 分段必需，缺了会在写段时失败）。
+- libxml2 不链接，由 `util/xml_compat.c` 在运行期 `dlopen` `.so.2`/`.so.16`。
+- RPM 每个 EL 一个：EL7 的 ncursesw/libpng soname 与 EL8+ 不同，单包无法在仅 FFmpeg 静态下
+  可靠覆盖。
+- AppImage 自带 `libxml2.so.2` 及其依赖。
+- AUR 在 Arch 容器内 `makepkg` + `pacman -U` 安装验收，本轮不投递。
+- 所有包统一安装到 `/opt/apps/cn.org.huansoft.ter-music/files`，`/usr` 下只有符号链接
+  （`/usr/bin/ter-music`、desktop 与 4 个图标）；AppImage 内部同布局，`AppDir/usr` 全为相对
+  链接。
+- 所有包都内置消音模型 `share/ter-music/models/uvr-mdxnet-3-9662.onnx`（29,704,436 B，
+  SHA-256 `e02220e8…aadc`）与 `models/NOTICE.md`；构建期由 `tm_ensure_model` 下载/校验后注入，
+  缺模型或坏模型直接失败。DEB 源码包同样自包含（体积约 +28 MB）；RPM 的 EL 中立 src.rpm 不含
+  `.onnx`，模型在构建期下载 + 校验后注入，二进制 RPM 仍内置已校验的模型。
+- **ONNX Runtime 交付**：发布包（DEB / 4 个 RPM / AppImage）静态链接 ONNX Runtime 1.21（由 Debian
+  pool 的 `onnxruntime 1.21.0+dfsg` 源码构建），安装后不依赖系统 `libonnxruntime`，`readelf -d`
+  无 `libonnxruntime`；静态库符号上限 GLIBC_2.17（centos:7 + devtoolset-11），同一份库覆盖
+  EL7–10 与 Debian 10+；AppImage 内层二进制保持 Debian 10（glibc 2.28）基线。源码构建保留
+  运行期 `dlopen` 系统库的兼容路径（AUR 包即此路径，需 `onnxruntime-cpu` optdepends）。
+
+## 三、源码包 / 调试包（默认产出）
+
+一键构建默认产出 DEB/RPM 的源码包与调试包，无需额外选项；不需要时用 `--without-source` / `--without-debuginfo` 关闭：
 
 ```bash
-# linglong 构建器与工具链（Deepin 仓库自带）
-sudo apt install -y linglong-builder cmake make
+# 默认即产出源码包与调试包
+./scripts/build/launch-auto-build.sh -v 26.4.1.0
 
-# 构建（原生模式；ll-builder 需要 user namespace 支持）
-bash scripts/build/build-linyaps.sh -v X.Y.Z -a x86_64
+# 不产出源码包
+./scripts/build/launch-auto-build.sh -v 26.4.1.0 --without-source
+
+# 不产出调试包
+./scripts/build/launch-auto-build.sh -v 26.4.1.0 --without-debuginfo
+
+# 两者都不产出
+./scripts/build/launch-auto-build.sh -v 26.4.1.0 --without-source --without-debuginfo
 ```
 
-产物：
+| 类型 | DEB | RPM |
+| --- | --- | --- |
+| 源码包（默认产出） | `build/deb/source/*.dsc`、`*.orig.tar.gz`、`*.debian.tar.xz` | `build/rpm/source/*.src.rpm`（单份 EL 中立，不含 ONNX） |
+| 调试包（默认产出） | `build/deb/amd64/*-dbgsym_*.deb` | `build/rpm/el<N>/x86_64/*-debuginfo-*.rpm`、`*-debugsource-*.rpm` |
 
-- `build/linyaps/x86_64/org.yxzl.ter-music_X.Y.Z_x86_64.uab`
-- `build/linyaps/x86_64/org.yxzl.ter-music_X.Y.Z.0_x86_64_binary.layer`
+底层 `build-deb.sh` / `build-rpm.sh` 的选项名仍是 `--with-source` / `--with-debuginfo`（底层默认关闭）；一键脚本默认开启，仅在传入 `--without-*` 时不向下传递。
 
----
+说明：
 
-## 四、AppImage / Portable（任一 Linux 机器）
+- DEB 源码包通过 `dpkg-buildpackage -S` 生成，`.orig.tar.gz` 会排除 `debian/`。
+- DEB 调试包由 debhelper 的 `dh_strip` 自动生成；默认用 `noautodbgsym` 抑制，请求时移除。
+- RPM 二进制包恒用 `rpmbuild -bb`；EL 中立源码包单独用 `rpmbuild -bs --define 'dist %{nil}'` 生成一份到 `build/rpm/source/`，不按 EL 分目录。spec 副本里的兜底 `_version` 已钉死为本次版本，`dist` 留空，`%if 0%{?rhel}` 与 `Release: 1%{?dist}` 原样保留，各 EL 上 `--rebuild` 时按目标系统重新展开。
+- RPM src.rpm 不含 ONNX 模型：`--rebuild` 时 spec `%prep` 调 `tm_stage_bundled_model` 下载 + 大小/SHA-256 校验后注入，CMake 再复核；无网络 buildroot 需预置模型缓存（`_tm_model_cache` 不会写进 src.rpm）。
+- **已实证（EL7/8/9/10 四容器实跑，VERSION=26.4.1.0；证据 `/tmp/tm-rpm-evidence/`、`/tmp/tm-rpm-evidence/rebuild/`）：** 中立 src.rpm 唯一一份、文件名无 `.elN`，`rpm2cpio … | cpio -t` 确认 src.rpm 内无 `.onnx`；全程不传 `--define _version` 直接在四容器 `rpmbuild --rebuild` 均 exit 0，主包 Release 实测为 `1.el7`/`1.el8`/`1.el9`/`1.el10`（EL7 为 `cmake3` + devtoolset-11，EL8/9/10 为 `cmake`）；重建产物模型 29,704,436 B、SHA-256 `e02220e80d8253f4c2209f8924298b2b686bbdf2868b788ff5500fb9bd94aadc`，`/opt` 布局与 6 条相对软链齐全。Koji/Copr 类系统会比对源 SRPM Release 与重建产物 NVR、可能拒绝中立 src.rpm，属外部系统限制，本轮未做 Koji/Copr 实测。
+- RPM 默认传 `debug_package %{nil}`；请求调试包时不传，并使用 `RelWithDebInfo` + `$RPM_OPT_FLAGS`。
+- 这些选项只对 deb/rpm 生效；其他类型会忽略并给出警告。
 
-在任意 Linux（如上面的 Debian 机器）上执行：
+CI 的 required 门禁只包含确定性断言；真实模型的全量 karaoke 在 advisory 作业中运行、不阻断合并
+（见 `docs/BUILD_GUIDE.md` §9.5），因此发布验收以本节矩阵与发布机实跑为准。
+
+## 四、验收矩阵
+
+### 1. DEB
+
+在 Debian 10/11/12/13、Ubuntu 20.04/22.04/24.04/26.04 容器中：
 
 ```bash
-# AppImage 需要 squashfs-tools（unsquashfs）
-sudo apt install -y squashfs-tools   # Debian/Deepin
-# 或
-sudo dnf install -y squashfs-tools   # Fedora
-
-# 构建 AppImage（原生）
-bash scripts/build/build-appimage.sh -v X.Y.Z -a x86_64
-
-# 构建便携包（原生）
-bash scripts/build/build-portable.sh -v X.Y.Z -a x86_64
+apt-get install -y /pkg/*.deb
+ter-music --help
+ter-music version
 ```
 
-产物：
-
-- `build/appimage/x86_64/ter-music-X.Y.Z-x86_64.AppImage`
-- `build/portable/x86_64/ter-music-X.Y.Z-portable-x86_64.tar.gz`
-
----
-
-## 五、上传 GitHub Release（手动）
-
-收集齐 5 类产物后打 tag 并创建 Release：
+额外断言：
 
 ```bash
-# 打 tag（必须与 APP_VERSION 一致）
-git tag vX.Y.Z && git push origin vX.Y.Z
-
-# 创建 Release 并上传产物
-gh release create vX.Y.Z \
-    build/deb/amd64/*.deb \
-    build/deb/source/ter-music_X.Y.Z-1.dsc \
-    build/deb/source/ter-music_X.Y.Z.orig.tar.gz \
-    build/deb/source/ter-music_X.Y.Z-1.debian.tar.xz \
-    build/rpm/x86_64/ter-music-X.Y.Z-1.*.x86_64.rpm \
-    build/rpm/x86_64/ter-music-X.Y.Z-1.*.src.rpm \
-    build/appimage/x86_64/ter-music-X.Y.Z-x86_64.AppImage \
-    build/portable/x86_64/ter-music-X.Y.Z-portable-x86_64.tar.gz \
-    build/linyaps/x86_64/org.yxzl.ter-music_X.Y.Z_x86_64.uab \
-    build/linyaps/x86_64/org.yxzl.ter-music_X.Y.Z.0_x86_64_binary.layer \
-    --generate-notes
+dpkg-deb -f /pkg/*.deb Depends | grep 'libxml2 | libxml2-16'
+readelf -d /opt/apps/cn.org.huansoft.ter-music/files/bin/ter-music | grep NEEDED
+# 不应有 libxml2/libav*/libonnxruntime（发布包静态链接 ONNX Runtime）
+dpkg-deb -c /pkg/*.deb | grep 'opt/apps/cn.org.huansoft.ter-music/files/bin/ter-music'  # opt 实体
+dpkg-deb -c /pkg/*.deb | grep 'usr/bin/ter-music ->'                                    # /usr 仅链接
+sha256sum /opt/apps/cn.org.huansoft.ter-music/files/share/ter-music/models/uvr-mdxnet-3-9662.onnx
+# 期望 e02220e80d8253f4c2209f8924298b2b686bbdf2868b788ff5500fb9bd94aadc
 ```
 
----
-
-## 替代方案：本地 Docker 静态构建（跨版本兼容单包）
-
-需要"一个包兼容多个发行版版本"（静态链接 FFmpeg，消除 soname 差异）时，使用既有本地 Docker 体系：
+Ubuntu 26.04 上再执行：
 
 ```bash
-# 一键构建全部 5 种包（deb/rpm/linyaps/appimage/portable）
-bash scripts/build/launch-auto-build.sh --arch amd64
-
-# 或单独构建
-bash scripts/build/build-deb.sh --static -v X.Y.Z -a amd64     # 静态 FFmpeg，兼容 Debian 10-13
-bash scripts/build/build-rpm.sh --container -v X.Y.Z -a x86_64  # Rocky Linux 容器，兼容 EL8/9/10
+TER_MUSIC_XML_DEBUG=1 ter-music help 2>&1 | grep libxml2.so.16
 ```
 
-> 原生构建（上文一到四节）与 Docker 静态构建互不冲突，产物命名一致，可按需选择。
+Debian 10 上应显示 `libxml2.so.2`。
 
----
+### 2. RPM
 
-## 发布检查清单
+在 EL7/8/9/10 容器中：
 
-- [ ] `APP_VERSION`（types.h）与 tag 一致
-- [ ] CI（ci.yml）全绿
-- [ ] 5 类产物齐备：.deb、.rpm（+src.rpm）、.AppImage、portable .tar.gz、.uab/.layer
-- [ ] 在干净 Debian / Fedora 环境各验证一次安装与启动（`--help`）
-- [ ] `gh release create` 成功后核对资产列表与 v2.2.0 一致
+```bash
+dnf install -y /pkg/*.rpm
+ter-music --help
+ter-music version
+rpm -qpR /pkg/*.rpm | grep libxml2
+rpm -qpR /pkg/*.rpm | grep libav || true    # 不应有 libav*
+rpm -qpR /pkg/*.rpm | grep libonnxruntime || true   # 发布包静态链接，不应动态依赖
+rpm -qpl /pkg/*.rpm | grep 'opt/apps/cn.org.huansoft.ter-music/files/bin/ter-music'
+rpm -qpl /pkg/*.rpm | grep 'usr/bin/ter-music'   # 必须是符号链接
+```
+
+### 3. AppImage
+
+在 Debian 10 与 Ubuntu 24.04/26.04 容器中：
+
+```bash
+./ter-music-*.AppImage --appimage-extract-and-run --version
+./ter-music-*.AppImage --appimage-extract-and-run help >/dev/null
+./ter-music-*.AppImage --appimage-extract
+# 解包树断言：opt/apps/cn.org.huansoft.ter-music/files/bin/ter-music 为实体，
+# usr/bin/ter-music 等为相对链接，files/share/ter-music/models/ 有模型与 NOTICE
+```
+
+### 4. AUR（只验收，不投递）
+
+在 Arch 环境（容器或宿主）按仓库 `PKGBUILD` 配方直接构建验收（无专用一键脚本）：
+
+```bash
+makepkg
+```
+
+成功标准：
+
+- `makepkg` 产出 `.pkg.tar.zst`；
+- `pacman -U` 安装成功；
+- `ter-music --help` 与 `ter-music version` 通过；
+- 仓库 `.SRCINFO` 与 `makepkg --printsrcinfo` 一致；
+- `_commit` 指向最终发布提交（本轮临时为 `32737f0`），真实 `source=git+…#commit=` 能拉到该提交。
+- AUR 包由源码构建，走 `dlopen` 路径：容器/宿主机需装 Arch 的 `onnxruntime-cpu`（PKGBUILD 的
+  optdepends）才能真实分离；未装时验收应记录"原声 + 可读原因"，不得记作静态交付通过。
+
+### 5. ONNX 真实分离（必测，不是只校验模型文件）
+
+发布验收必须在一个**没有系统 `libonnxruntime`** 的容器里安装官方包，并跑一次真实模型分离；
+只 `sha256sum` 模型文件不算通过。可直接复用 `scripts/test/karaoke-segments-e2e.sh`：
+
+```bash
+# 至少两处：Debian 10 容器（已安装 DEB，且容器内没有 libonnxruntime）与 centos:7 容器（EL7 RPM）
+scripts/test/karaoke-segments-e2e.sh \
+  --bin /opt/apps/cn.org.huansoft.ter-music/files/bin/ter-music \
+  --model /opt/apps/cn.org.huansoft.ter-music/files/share/ter-music/models/uvr-mdxnet-3-9662.onnx
+```
+
+- 该脚本覆盖：会话分段缓存生命周期、首段起播等待、seek 优先、同曲二次播放不重跑模型、
+  退出清理、旧版整曲缓存只读优先、预取与 CUE 子曲目守卫；需要 `dbus-run-session`、`python3`、
+  `ffmpeg`/`ffprobe`（缺工具时脚本明确 `SKIP`，不得记为 PASS）。
+- 另外断言静态交付：
+
+```bash
+readelf -d /opt/apps/cn.org.huansoft.ter-music/files/bin/ter-music | grep libonnxruntime \
+  && echo '意外：二进制仍动态依赖 ONNX Runtime' || echo 'OK：已静态链接'
+ldconfig -p | grep onnxruntime || echo 'OK：容器内没有系统 ONNX Runtime'
+```
+
+- EL7–10 也已静态可用：静态库在 centos:7 + devtoolset-11 上构建，符号上限 GLIBC_2.17；验收需
+  在 `centos:7` 容器里确认 `readelf` 无 `libonnxruntime`、最高符号为 `GLIBC_2.17` 且真实分离通过。
+- 分段 e2e 必须真的写出 `segNNN.inst.flac`/`segNNN.soft.flac`；若写段失败，先查构建镜像是否
+  缺 FFmpeg 的 FLAC encoder/muxer（见 `docs/BUILD_GUIDE.md`）。
+
+### 6. 验收矩阵总表
+
+| 目标 | DEB | RPM | AppImage | AUR |
+| --- | --- | --- | --- | --- |
+| Debian 10/11/12/13、Ubuntu 20.04–26.04 | 安装 + version + libxml2 dlopen 断言 | — | 运行 + 解包断言 | — |
+| EL7/8/9/10 | — | 安装 + version + `/usr` 链接 + 静态 ONNX Runtime（`readelf`、GLIBC_2.17）断言 | — | — |
+| Arch Linux | — | — | — | `makepkg` + `pacman -U` + version |
+| 卡拉 OK 真实分离（至少 Debian 10 + EL7） | `karaoke-segments-e2e.sh` + 无动态 ONNX Runtime + FLAC 分段落盘 | 同左 | 解包后同左 | `dlopen` + `onnxruntime-cpu` |
+
+## 五、发布检查清单
+
+按顺序执行；每项都要留下命令与 exit code。
+
+1. [ ] **口径**：版本 `26.4.1.0`、tag `v26.4.1.0`、UAB 缓发、AUR 不投递，与
+   `docs/README.md` / `docs/RELEASE.md` 两处一致。
+2. [ ] **文档**（docs-release）：`debian/changelog` 顶部条目、三语 README、
+   `docs/RELEASE.md`、API 文档、`debian/copyright` 完成并与代码事实一致。
+3. [ ] **提交**（captain）：按仓库规矩建临时分支提交、merge 到 `testing` 保留痕迹；不合 master。
+4. [ ] **构建**（build-release）：从最终提交执行 `./scripts/build/launch-auto-build.sh -v 26.4.1.0
+   -t deb,rpm,appimage`（源码包与调试包默认产出，无需额外选项）；记录 `build/release/` 清单、大小与
+   SHA-256。
+5. [ ] `scripts/test/check-package-identity.sh` 通过。
+6. [ ] `scripts/test/package-layout-check.sh` 通过（无构建工具的机器可用
+   `TM_LAYOUT_STATIC_ONLY=1` 只跑静态断言，不能替代真实包验收）。
+7. [ ] DEB 在 8 个目标发行版完成安装/启动验收；Ubuntu 26.04 显示 `libxml2.so.16`。
+8. [ ] RPM 在 EL7/8/9/10 完成安装/启动验收；至少 EL7 额外断言 `readelf` 无 `libonnxruntime` 且
+   最高符号为 `GLIBC_2.17`。
+9. [ ] AppImage 在 Debian 10 与 Ubuntu 24.04/26.04 可运行，解包后 `/opt` 为实体、`/usr` 全为
+   链接、模型与 NOTICE 在位。
+10. [ ] 卡拉 OK 真实分离在无系统 ONNX Runtime 的容器里通过（至少 Debian 10 与 centos:7 两处；
+    `karaoke-segments-e2e.sh` + 静态链接断言 + FLAC 分段落盘断言）。
+11. [ ] AUR 本地验收通过（`_commit` 指向最终提交候选），但未推送。
+12. [ ] 独立验收（verifier）出具 `.tmp/verify/REPORT.md`，逐项给出证据；FAIL 项不得进入下一步。
+13. [ ] **打 tag**（captain）：在最终发布提交上创建 `v26.4.1.0` 并推送；tag 不是构建前置条件。
+14. [ ] **上传 GitHub Release**：人工上传 `build/release/` 中的 DEB/RPM/AppImage 与 AUR 包
+    （AUR 包也可只作附件），发布说明写入 Release body；不包含 UAB/layer。
+15. [ ] **AUR 投递**（仅在决定投递时）：把 `_commit` 改为最终发布提交（tag 指向的提交）→
+    Arch 环境内 `makepkg --printsrcinfo > .SRCINFO` → `makepkg` 完成
+    最后一次本地验收 → 推送 `PKGBUILD`/`.SRCINFO` 到 AUR 仓库。
+16. [ ] **收尾**：确认 `build/release/` 与 GitHub Release 资产一致；在发布记录中写明版本、
+    tag、资产 SHA-256、UAB 缓发原因与 AUR 状态。
+
+## 六、UAB 缓发说明（本次不发布）
+
+- 现象：ll-box ≤ 2.3.5 的冷启动转发在终端队列满时重放已写字节，把重复输出拼进 TUI。
+- 上游：linyaps-box PR #295 已合入 `release/2.3`（merge commit `31ddf04`，2026-11-20），但
+  **尚无包含该修复的发行版**（最新仍是 2.3.5），`master` 也未带上。
+- 决定：ter-music 26.4.1.0 不发布 UAB/layer；等上游释出含修复的版本后，再按本流程补发
+  Linyaps 产物（届时需要 `ll-builder` 环境与 `-t linyaps`）。
+- 应用内的容器侧守卫只做损害限制，不改变上述上游结论。
+
+## 七、未来投递 AUR（本轮不执行）
+
+需要投递时，人工执行：
+
+1. 更新 `PKGBUILD` 的 `pkgver` 与 `_commit`（必须是最终发布提交）；
+2. 在 Arch 容器或本机执行 `makepkg --printsrcinfo > .SRCINFO`；
+3. 在 Arch 环境按 `PKGBUILD` 配方运行 `makepkg` 完成最后一次本地验收；
+4. 再把 `PKGBUILD`/`.SRCINFO` 推送到 AUR 仓库。
+
+tag 不是构建的前置条件；如果发布方决定打 tag，应在验收通过后进行，并与 `_commit` 指向的提交
+保持一致。

@@ -1,0 +1,2 @@
+src/cn.org.huansoft.ter-music/queue/backend_queue.c
+scripts/test/stub_logger.c

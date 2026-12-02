@@ -1,0 +1,152 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+#
+# Linyaps 模板：build-linyaps.sh 会把它复制到 .tmp 工作目录，替换
+# @VERSION@ / @ARCH@ / @FFMPEG_VERSION@ 后再交给 ll-builder。模板本身不直接参与构建。
+version: "1"
+
+package:
+  id: cn.org.huansoft.ter-music
+  name: ter-music
+  version: @VERSION@
+  kind: app
+  description: |
+    ter-music 是一个基于 ncurses 的轻量级终端音乐播放器
+  architecture: @ARCH@
+
+command:
+  - /opt/apps/cn.org.huansoft.ter-music/files/bin/ter-music
+
+base: org.deepin.base/25.2.2
+
+sources:
+  - kind: file
+    name: ter-music
+    url: ./ter-music
+
+build: |
+  cd ter-music
+  # 内置消音模型（UVR-MDX-NET 3 / 9662）已由 scripts/build/build-linyaps.sh
+  # 从 .tmp/models 缓存复制进源码树的 bundled-model/，随 linyaps 源码一起进入
+  # 构建容器；这里用 CMake 注入并在安装后自检大小 + SHA256 + NOTICE。
+  BUNDLED_MODEL="$PWD/bundled-model/UVR_MDXNET_3_9662.onnx"
+  if [ ! -f "$BUNDLED_MODEL" ]; then
+    echo "missing bundled karaoke model: $BUNDLED_MODEL" >&2
+    echo "build with scripts/build/build-linyaps.sh (tm_ensure_model downloads it)" >&2
+    exit 1
+  fi
+  # 静态 FFmpeg @FFMPEG_VERSION@：与 deb/rpm/AppImage 共用同一份缓存源码与编译参数，
+  # 消除 UAB 对 ELF 版本相关的 libav* soname 依赖。只静态链接 FFmpeg；ONNX Runtime
+  # 保持运行期 dlopen（见下方 -DTER_MUSIC_ONNXRUNTIME_STATIC=OFF），不引入静态 ONNX。
+  FFMPEG_PREFIX="$PWD/.ffmpeg-static"
+  FFMPEG_TAR="$PWD/ffmpeg-@FFMPEG_VERSION@.tar.gz"
+  if [ ! -s "$FFMPEG_TAR" ]; then
+    echo "missing static FFmpeg source: $FFMPEG_TAR" >&2
+    echo "build with scripts/build/build-linyaps.sh (tm_ensure_ffmpeg_source caches it)" >&2
+    exit 1
+  fi
+  (
+    set -e
+    rm -rf /tmp/ter-music-ffmpeg-build
+    mkdir -p /tmp/ter-music-ffmpeg-build
+    tar -xzf "$FFMPEG_TAR" -C /tmp/ter-music-ffmpeg-build
+    cd /tmp/ter-music-ffmpeg-build/ffmpeg-@FFMPEG_VERSION@
+    ./configure \
+      --prefix="$FFMPEG_PREFIX" \
+      --enable-static --disable-shared \
+      --enable-pic \
+      --disable-programs --disable-doc \
+      --disable-everything \
+      --enable-decoder="mp3*,aac*,flac,vorbis*,opus,wavpack*,wmav*,ape,alac,pcm*,libopus,png,mjpeg,bmp,gif,webp" \
+      --enable-demuxer="mp3,aac,flac,ogg,opus,wav,wv,wma*,ape,alac,mov,m4a,rm,aiff,image2,png_pipe,webp_pipe,bmp_pipe,gif" \
+      --enable-encoder="flac,pcm_s16le,mjpeg" \
+      --enable-muxer="flac,wav" \
+      --enable-parser="mpegaudio,aac,flac,vorbis,opus" \
+      --enable-protocol="file" \
+      --enable-filter="aresample" \
+      --disable-network --disable-iconv \
+      --disable-libxcb --disable-xlib --enable-zlib --disable-bzlib \
+      --disable-vaapi --disable-vdpau --disable-cuda \
+      --disable-x86asm \
+      --disable-ffplay --disable-ffprobe --disable-ffmpeg
+    make -j$(nproc)
+    make install
+  ) || { echo "static FFmpeg build failed" >&2; exit 1; }
+  export PKG_CONFIG_PATH="$FFMPEG_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+  rm -rf /tmp/ter-music-ffmpeg-build
+  mkdir -p build
+  cd build
+  cmake .. -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=${PREFIX} \
+    -DCMAKE_INSTALL_RPATH='$ORIGIN/../lib' \
+    -DTER_MUSIC_VERSION=@VERSION@ \
+    -DTER_MUSIC_BUNDLED_MODEL="$BUNDLED_MODEL" \
+    -DINSTALL_LINYAPS_INTEGRATION=ON \
+    -DSTATIC_LINKING=ON \
+    -DTER_MUSIC_ONNXRUNTIME_STATIC=OFF
+  make -j$(nproc)
+  make install
+  MODEL_DIR="${PREFIX}/share/ter-music/models"
+  if [ ! -f "${MODEL_DIR}/uvr-mdxnet-3-9662.onnx" ] || [ ! -f "${MODEL_DIR}/NOTICE.md" ]; then
+    echo "bundled model/NOTICE not installed under ${MODEL_DIR}" >&2
+    exit 1
+  fi
+  if [ "$(stat -c %s "${MODEL_DIR}/uvr-mdxnet-3-9662.onnx")" != "29704436" ]; then
+    echo "bundled model size mismatch under ${MODEL_DIR}" >&2
+    exit 1
+  fi
+  echo "e02220e80d8253f4c2209f8924298b2b686bbdf2868b788ff5500fb9bd94aadc  ${MODEL_DIR}/uvr-mdxnet-3-9662.onnx" | sha256sum -c - || exit 1
+  echo "bundled karaoke model verified: ${MODEL_DIR}/uvr-mdxnet-3-9662.onnx"
+  mkdir -p ${PREFIX}/lib
+  for dep in libblas.so.3 liblapack.so.3 libmpg123.so.0; do
+    dep_path=$(find /usr/lib /lib \( -type f -o -type l \) -name "${dep}" 2>/dev/null | head -n 1)
+    if [ -z "${dep_path}" ]; then
+      echo "required runtime library not found: ${dep}" >&2
+      exit 1
+    fi
+    install -Dm755 "$(readlink -f "${dep_path}")" "${PREFIX}/lib/${dep}"
+  done
+
+buildext:
+  apt:
+    build_depends:
+      - build-essential
+      - cmake
+      - pkg-config
+      - libncurses-dev
+      # FFmpeg 由 build 段从源码静态编译（不依赖发行版 libav*-dev）。
+      - libpng-dev
+      - libjpeg-dev
+      - libxml2-dev
+      - libcurl4-openssl-dev
+      - libsqlite3-dev
+      - libdbus-1-dev
+      - zlib1g-dev
+      # build 段需把这三个运行时库复制进 layer；build 阶段只装 build_depends，
+      # 不装 depends，故在此重复声明（depends 段保持原样，layer 打包行为不变）。
+      - libblas3
+      - liblapack3
+      - libmpg123-0
+    depends:
+      # SMB/CIFS 远程音乐源需要运行时的 smbclient（Samba 客户端）。
+      # Linyaps 清单没有“可选/推荐依赖”字段，因此不放进 depends（否则会
+      # 强制安装整个 Samba）；由应用在缺 smbclient 时给出安装提示，文档同步。
+      # FFmpeg 静态链接进可执行文件，不再依赖发行版 libav* 运行库。
+      - libpulse0
+      - libblas3
+      - liblapack3
+      - libgfortran5
+      - libpng16-16
+      - libjpeg62-turbo
+      - libxml2
+      - libcurl4
+      - libmpg123-0
+      - libvorbis0a
+      - libvorbisenc2
+      - libvorbisfile3
+      - libopus0
+      - libtheora0
+      - libx264-160
+      - libx265-199
+      - libvpx7
+      - libzstd1
+      - liblzma5
