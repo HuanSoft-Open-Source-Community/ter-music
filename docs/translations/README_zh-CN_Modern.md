@@ -15,7 +15,7 @@
 
 **语言：** [English](../README.md) · [中文（文言）](README_zh-CN_Legacy.md)
 
-**文档：** [构建与打包](../BUILD_GUIDE.md) · [TUI 布局](../UI_LAYOUTS_en_US.md) · [D-Bus API](../API_DBUS_en_US.md) · [歌词 API](../API_LYRICS_en_US.md) · [发布流程](../RELEASE.md) · [26.4.1.0 发布说明](../RELEASE_NOTES_26.4.1.0.md)
+**文档：** [构建与打包](../BUILD_GUIDE.md) · [TUI 布局](../UI_LAYOUTS_en_US.md) · [D-Bus API](../API_DBUS_en_US.md) · [歌词 API](../API_LYRICS_en_US.md) · [发布流程](../RELEASE.md)
 
 ## 概述
 

@@ -15,7 +15,7 @@
 
 **他语之版：** [English](../README.md) · [中文（现代版）](README_zh-CN_Modern.md)
 
-**典册：** [营构与封装](../BUILD_GUIDE.md) · [TUI 局度](../UI_LAYOUTS_en_US.md) · [D-Bus API](../API_DBUS_en_US.md) · [歌辞 API](../API_LYRICS_en_US.md) · [发布之程](../RELEASE.md) · [26.4.1.0 发布之记](../RELEASE_NOTES_26.4.1.0.md)
+**典册：** [营构与封装](../BUILD_GUIDE.md) · [TUI 局度](../UI_LAYOUTS_en_US.md) · [D-Bus API](../API_DBUS_en_US.md) · [歌辞 API](../API_LYRICS_en_US.md) · [发布之程](../RELEASE.md)
 
 ## 一、本志叙略
 
