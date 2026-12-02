@@ -78,7 +78,7 @@ DEB/RPM 源码包与调试包默认产出；不需要时传入 `--without-source
 
 - 构建（宿主执行一次）：`./scripts/build/build-onnxruntime-static.sh`（幂等；`--force` 重建、`--clean` 清理、`--flavor debian10` 降级）。源码取 Debian pool 的 `onnxruntime 1.21.0+dfsg`，在 `centos:7` + `devtoolset-11`（gcc 11.2.1）里构建 PIC 静态库，符号上限 **GLIBC_2.17**。
 - 产物缓存：`.cache/tools/onnxruntime-static/` 下的 `libonnxruntime.a`、`cxx/libstdc++.a`、`PROVENANCE.txt`、`deps-manifest.txt`、`build.log`（不进 git）。ORT 是 C++，`cxx/libstdc++.a` 只参与链接、不进 `DT_NEEDED`。
-- 镜像接入：`Dockerfile.debian10` 与 `Dockerfile.rpm` 把两份归档 `COPY` 到 `/usr/local/lib/onnxruntime-static/`；`docker-build.sh` 检测到镜像需要但缓存缺失时，会自动先跑上面的脚本。
+- 镜像接入：`Dockerfile.debian10` 与 `Dockerfile.rpm` 把两份归档 `COPY` 到 `/usr/local/lib/onnxruntime-static/`；一键脚本 `launch-auto-build.sh` 在四类构建循环开始前，只要选中 deb/rpm/appimage 中任一种就集中预构建一次（`--ensure`，linyaps-only 跳过），三类共享，首次干净构建只编一遍、不再每类各编一次。单独调用 `build-{deb,rpm,appimage}.sh` 时仍由 `docker-build.sh`（`--ensure`）在镜像需要且产物缺失/无效时按需跑上面的脚本，此时通常只是校验/缓存命中。
 - CMake：`-DTER_MUSIC_ONNXRUNTIME_STATIC=AUTO|ON|OFF`（默认 AUTO：静态库存在就静态链接，否则与旧行为完全一致），静态时向源码注入 `-DTER_MUSIC_ONNXRUNTIME_STATIC=1`。源码构建/开发机没有静态库时保持运行期 `dlopen` 路径。
 - 验收断言：官方包内 `readelf -d ter-music` 无 `libonnxruntime`、`readelf -V` 最高符号不超过 `GLIBC_2.17`，并在无系统运行库的容器里跑一次真实分离。
 - FFmpeg：构建镜像同时启用 FLAC encoder/muxer（`--enable-encoder="flac,pcm_s16le" --enable-muxer="flac,wav"`）。内置消音需要把 `segNNN.inst/soft.flac` 写入会话缓存，缺这两项会在写段时失败。
