@@ -55,7 +55,7 @@ Ter-Music者，端闱之乐部也。以斐氏FFmpeg解声，纽氏ncursesw绘界
 
 ### Arch Linux
 
-AUR之方已备为`cn.org.huansoft.ter-music`，然**尚未投递**；其固定一显式之源提交（`_commit`，今暂钉于`32737f0`，即`testing`之最新，投递之前当改为终发之提交）。可由下方源码营构，或用 [BUILD_GUIDE.md](../BUILD_GUIDE.md) 所述本地封装之产。其方列 `onnxruntime-cpu` 为汰聲之可择依；AUR 之包由源營構，故汰聲用系統之 ONNX Runtime，而非二進制包中之靜本。
+AUR之方已备为`cn.org.huansoft.ter-music`，然**不投于AUR**；其以不可移之发布tag锚其源（`#tag=v$pkgver`，今为`v26.4.1.0`），方之版恒随`pkgver`。每发一版，皆以`PKGBUILD`与`.SRCINFO`附于GitHub Release；CI之`aur (makepkg)`作业营构该tag之树，方之版、tag或`.SRCINFO`有一不合即败。可由下方源码营构，或用 [BUILD_GUIDE.md](../BUILD_GUIDE.md) 所述本地封装之产。其方列 `onnxruntime-cpu` 为汰聲之可择依；AUR 之包由源營構，故汰聲用系統之 ONNX Runtime，而非二進制包中之靜本。
 
 ### 由源码营构
 
@@ -111,7 +111,15 @@ make -j"$(nproc)"
 sudo make install   # 可择
 ```
 
-可执行在`build/ter-music`（于营构之舍则`./ter-music`）。本地产物：DEB一（Debian 10–13 / Ubuntu 20.04–26.04）、RPM四（EL7–10）、AppImage一（glibc 2.28）、AUR一；Linyaps之UAB與layer本次不發（上游linyaps-box 2.3.6已於2026-11-27發布，含PR #295之修；然deepin/linglong之发行源未落實此版，故仍緩發）；DEB/RPM之源码包与调试包默认产出（以 `--without-source` / `--without-debuginfo` 闭之）。见 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。RPM 之源包（默认产出，以 `--without-source` 闭之）惟一份 EL 中立 `build/rpm/source/*.src.rpm`（可於 EL7–10 分重建），不含 ONNX 之型——每重建於營構之際下載、校驗而注入之；二進制 RPM 仍內置已校之型。今已於 EL7/8/9/10 四容器實測之（VERSION=26.4.1.0）：中立源包惟一份，名無 `.elN`，以 `rpm2cpio | cpio -t` 驗其中無 `.onnx`；不傳 `--define _version`，逕於四容器 `rpmbuild --rebuild`，皆 exit 0，主包 Release 實測為 `1.el7`/`1.el8`/`1.el9`/`1.el10`，重建之型 29,704,436 字節、SHA-256 `e02220e8…94aadc`。Koji/Copr 之屬校 SRPM 之 Release 與重建之 NVR，或拒中立源包，此外部系統之限也，本輪未實測。
+可执行在`build/ter-music`（于营构之舍则`./ter-music`）。一发布有构建之产十有八：DEB一（Debian 10–13 / Ubuntu 20.04–26.04）、dbgsym一、Debian源文三、RPM四（EL7–10）、EL中立src.rpm一、debuginfo四、debugsource三、AppImage一（glibc 2.28）。DEB/RPM之源码包与调试包默认产出（以 `--without-source` / `--without-debuginfo` 闭之）；AUR之包由源营构。见 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。
+
+GitHub Release既布，二工作流附之于后：`release-aur`附`PKGBUILD`与`.SRCINFO`（方锚同tag）；`cd-freedesktop`营构动态链接之Ubuntu二进制，异步附`ter-music-v26.4.1.0-freedesktop-x86_64.tar.gz`——CD之构败则无此产。二流皆绿，则一发布共二十一产。v26.4.1.0之发布先於`release-aur`之上线，故其版凡十九产（构建之产十有八 + CD所生freedesktop之包一）；`release-aur`自下一Release起乃附`PKGBUILD`与`.SRCINFO`。
+
+Linyaps之UAB與layer本次不發：上游linyaps-box 2.3.6（2026-11-27發佈）已含PR #295之修，然deepin/linglong之发行源未落實，故仍緩發。
+
+RPM 之源包（默认产出，以 `--without-source` 闭之）惟一份 EL 中立 `build/rpm/source/*.src.rpm`（可於 EL7–10 分重建），不含 ONNX 之型——每重建於營構之際下載、校驗而注入之；二進制 RPM 仍內置已校之型。今已於 EL7/8/9/10 四容器實測之（VERSION=26.4.1.0）：中立源包惟一份，名無 `.elN`，以 `rpm2cpio | cpio -t` 驗其中無 `.onnx`；不傳 `--define _version`，逕於四容器 `rpmbuild --rebuild`，皆 exit 0，主包 Release 實測為 `1.el7`/`1.el8`/`1.el9`/`1.el10`，重建之型 29,704,436 字節、SHA-256 `e02220e8…94aadc`。Koji/Copr 之屬校 SRPM 之 Release 與重建之 NVR，或拒中立源包，此外部系統之限也，本輪未實測。
+
+不经此诸脚本、迳由Debian源包一侧（如OBS）营构者，其型由仓库根之`_service`预取（`obs-service-download_url` + `obs-service-verify_file`，`serveronly`）；`debian/rules`依次寻`TER_MUSIC_BUNDLED_MODEL`、`.tm-bundled-model/`、源包之根。勿以此下载入乎`debian/rules`：Debian Policy §4.9禁构建之目标联网。
 
 未顯傳 `-DCMAKE_INSTALL_PREFIX` 者，默之前綴為玲瓏之局 `/opt/apps/cn.org.huansoft.ter-music/files`，故 `sudo make install` 置於 `/opt` 之下（顯傳之前綴，如 `/usr`，則尊之）。發布之包皆用此局；deb、rpm、AUR 與 AppImage 惟於 `/usr` 之下置符鏈（Linyaps 裝於其容器之內）。見 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。
 
@@ -231,11 +239,11 @@ ll-cli run cn.org.huansoft.ter-music -- ter-music daemon foreground
 
 迅疾：0.75x、1.0x、1.25x、1.5x、2x、3x，存其音高（FFmpeg atempo）。均衡器：31 Hz–16 kHz共十段，预设见设置→均衡器。
 
-汰聲以隨包內置之型為之：勿汰則播原聲，微汰則四分原聲、六分型之樂，盡汰則純型之樂；單聲之曲不析，仍播原聲。型行於後臺之緒。舊逐頻而削居中者之法已盡除，今惟以此 ONNX 之型為之；別無功能之開關，亦無擇型之事；所支持之型、會話分段之藏與所限，並見[汰聲](#七汰聲)。
+汰聲以隨包內置之型為之：勿汰則播原聲，微汰則四分原聲、六分型之樂，盡汰則純型之樂；單聲之曲不析，仍播原聲。型行於後臺之緒；會話分段之藏與所限，並見[汰聲](#七汰聲)。
 
 ## 七、汰聲
 
-汰聲者，以諸包皆裝之 ONNX 型為之。別無功能之開關，無「啟汰聲」之步，亦無擇型之事：控御之格常有 `[卡拉OK]` 之鈕，節度 → 播弄之度 惟有三档（勿汰、微汰、盡汰）。舊逐頻而削居中者之 DSP 已盡除——ONNX 之型乃今惟一之消人聲路。
+汰聲者，以諸包皆裝之 ONNX 型為之：控御之格常有 `[卡拉OK]` 之鈕，節度 → 播弄之度 惟有三档（勿汰、微汰、盡汰）。舊逐頻而削居中者之 DSP 已盡除——ONNX 之型乃今惟一之消人聲路。
 
 ### 內置之型
 
@@ -460,7 +468,7 @@ cd ../..
 ./scripts/test/run-unit-tests.sh
 ```
 
-CI行諸定門於每易，如下所列；真型之全量汰聲e2e別為advisory之役，不阻合并，發布之機與nightly乃終判（見 [BUILD_GUIDE.md](../BUILD_GUIDE.md) §9.5）：
+CI行於每推與合求。`e2e`（PTY端至端）、`karaoke (real model)`與`aur (makepkg)`皆為必需之役：其一敗，則`required-checks`敗而阻其合。下表列諸門（見 [BUILD_GUIDE.md](../BUILD_GUIDE.md) §9.5）：
 
 | 门 | 规 |
 | --- | --- |
@@ -470,6 +478,9 @@ CI行諸定門於每易，如下所列；真型之全量汰聲e2e別為advisory�
 | `scripts/test/check-package-identity.sh` | 诸封装之应用ID与版相合 |
 | `scripts/test/check-c-strings.sh` | C文不得直書華文，皆由i18n之鍵 |
 | `scripts/test/package-layout-check.sh`（`TM_LAYOUT_STATIC_ONLY=1`） | `/opt/apps`之前綴、`/usr`之鏈、型之常量與接線，不營封裝 |
+| `e2e` 之役 | PTY端至端：生命週期、配置遷移、D-Bus/RPC、斷線重連、遠端前端、大曲庫與外觀 |
+| `karaoke (real model)` 之役 | 真型 29.7 MB 之汰聲端至端：分段之界、型之載入與出 |
+| `aur (makepkg)` 之役 | 於已發布 tag 之樹行 `makepkg`；`.SRCINFO` 與 `PKGBUILD` 合；校型之 sha256 |
 | no-D-Bus 之構 | 可擇 D-Bus 之構可譯、可鏈、可啟 |
 
 ## 十四、祛疑

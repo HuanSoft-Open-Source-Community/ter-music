@@ -96,11 +96,17 @@ def decode_keyspec(text, named=None):
 
 
 def spawn(binary, argv):
+    # 伪终端同样要有可用的 TERM：非交互环境（GitHub Actions 等）不设置 TERM，
+    # 子进程里的 ncurses initscr() 会直接失败退出，run/tui 两条路径都会在拉起
+    # 核心之前夭折。drive 会话一直显式设置 TERM，这里补齐同样的终端环境。
+    env = dict(os.environ)
+    if not env.get("TERM"):
+        env["TERM"] = "xterm-256color"
     pid, fd = pty.fork()
     if pid == 0:
         err = os.open("/tmp/tm-life-tui.stderr", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         os.dup2(err, 2)
-        os.execve(binary, [binary] + argv, dict(os.environ))
+        os.execve(binary, [binary] + argv, env)
     return pid, fd
 
 

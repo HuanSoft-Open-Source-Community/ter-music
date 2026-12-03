@@ -69,7 +69,10 @@ static void replace_placeholder(char *buf, size_t buf_size,
     int n = snprintf(merged, sizeof(merged), "%.*s%s%s",
                      (int)(pos - buf), buf, value, pos + strlen(token));
     if (n < 0) return;
-    snprintf(buf, buf_size, "%s", merged);
+    /* snprintf 已按 merged 容量截断并写入 NUL；显式收口，避免后续依赖越界内容 */
+    if ((size_t)n >= sizeof(merged)) merged[sizeof(merged) - 1] = '\0';
+    /* 用精度上限把“截断而非越界”的既有语义显式告诉编译器（等价于 snprintf("%s")） */
+    snprintf(buf, buf_size, "%.*s", (int)(buf_size - 1), merged);
 }
 
 void audio_backend_format_message(char *out, size_t out_size, const char *tmpl,

@@ -183,19 +183,21 @@ STALE_LIT="$(git ls-files -z -- src include data | xargs -0 grep -lI '"org\.yxzl
 STALE_RE="$(git ls-files -z -- scripts | xargs -0 grep -lIE 'org\\\.yxzl|"org\.yxzl\.ter_music' 2>/dev/null | grep -v '^scripts/test/check-package-identity\.sh$' || true)"
 [ -z "$STALE_RE" ] && ok "scripts/ 内无旧前缀正则/匹配串" || bad "脚本仍按旧前缀匹配：$STALE_RE"
 
-printf '=== 检查 7：AUR 不依赖 tag ===\n'
-grep -q '#commit=\$_commit' PKGBUILD \
-    && ok "PKGBUILD 使用 #commit=\$_commit" \
-    || bad "PKGBUILD 没有使用固定 commit"
-COMMIT="$(grep1 PKGBUILD '^_commit=([0-9a-f]{40})$')"
-if [ -n "$COMMIT" ]; then
-    ok "_commit = ${COMMIT:0:12}…"
+printf '=== 检查 7：AUR 以不可变 tag 锚定（随 pkgver 滚动）===\n'
+grep -qE 'ter-music::git\+https://github\.com/HuanSoft-Open-Source-Community/ter-music\.git#tag=v\$pkgver' PKGBUILD \
+    && ok "PKGBUILD 使用 #tag=v\$pkgver" \
+    || bad "PKGBUILD 没有以 #tag=v\$pkgver 锚定源码"
+if grep -q '^_commit=' PKGBUILD; then
+    bad "PKGBUILD 仍残留 _commit 锚定"
 else
-    bad "PKGBUILD 的 _commit 不是 40 位十六进制"
+    ok "PKGBUILD 不再使用 _commit（tag 不可变，升版只改 pkgver）"
 fi
+PKGVER_TAG="v$(grep1 PKGBUILD '^pkgver=([^ ]+)$')"
+SRCINFO_TAG="$(grep1 .SRCINFO 'source = ter-music::git\+https://github\.com/HuanSoft-Open-Source-Community/ter-music\.git#tag=(v[0-9][0-9.]*)$')"
+check_eq "$PKGVER_TAG" ".SRCINFO 源码 tag" "$SRCINFO_TAG"
 grep -q '#commit=' .SRCINFO \
-    && ok ".SRCINFO 与固定 commit 来源一致" \
-    || bad ".SRCINFO 仍使用 tag 来源"
+    && bad ".SRCINFO 仍残留 #commit= 来源" \
+    || ok ".SRCINFO 不含 #commit="
 
 printf '=== 检查 8：统一 /opt/apps 安装布局（实体在 opt，/usr 只放链接）===\n'
 PREFIX="/opt/apps/$APP_ID/files"

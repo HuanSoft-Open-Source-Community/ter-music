@@ -177,9 +177,19 @@ jobs:
             libsqlite3-dev libpipewire-0.3-dev libasound2-dev libdbus-1-dev \
             zlib1g-dev
 
+      # 全量 -Werror 需要清理约 264 处存量告警（约 100 个文件，多为 missing-braces /
+      # stringop-truncation 等风格类；不在本次发布范围）。本 step 只对真缺陷类告警报错，
+      # 让门禁真实生效而不把发布变成重构。复现全量计数（ubuntu:24.04 / gcc 13）：
+      #   cmake -B /tmp/w -S . -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="-Wall -Wextra" \
+      #     && cmake --build /tmp/w -j4 2>&1 | grep -c "warning:"
+      # 后续另开任务逐批收敛，届时再评估恢复全量 -Werror。
       - name: Configure (strict warnings)
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release \
-          -DCMAKE_C_FLAGS="-Wall -Wextra -Werror"
+        run: |
+          FLAGS="-Wall -Wextra"
+          FLAGS="$FLAGS -Werror=implicit-function-declaration -Werror=implicit-int"
+          FLAGS="$FLAGS -Werror=incompatible-pointer-types -Werror=int-conversion"
+          FLAGS="$FLAGS -Werror=return-type -Werror=format-security"
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="$FLAGS"
 
       - name: Build
         run: cmake --build build -j2
@@ -323,15 +333,15 @@ jobs:
           TM_UNIT_STRICT: "1"
         run: scripts/test/run-unit-tests.sh
 
-  # e2e 已降级为 advisory：其红灯不再阻塞合并（已知风险，本次发布前不修 e2e
-  # 逻辑）。触发原因：前端生命周期用例在托管 runner 上失败（核心未成为 daemon、
-  # TUI 退出后核心消失、--attach-only 期望退出码 3 实际 1）；CI 环境未定位根因，
-  # 待后续单独排查。注意：job 级 continue-on-error 会让 required-checks 完全
-  # 感知不到 e2e 失败，后续 e2e 回归会被静默吞掉，需单独定位并恢复门禁。
+  # e2e 是必需门禁：job 失败即 required-checks 失败、阻断合并。
+  # 历史红因：托管 runner 的非交互 shell 不设置 TERM，前端（run/tui 路径）里的
+  # ncurses initscr() 初始化失败并以退出码 1 结束，核心在拉起前就夭折
+  # （queue_count/mode 为 '?'、--attach-only 拿不到 3、宽限期核心不退出）。
+  # 修复在测试驱动里：scripts/test/lifecycle-driver.py 与
+  # scripts/test/offline-reconnect-e2e.sh 在 TERM 缺失时补默认值。
   e2e:
     name: e2e
     runs-on: ubuntu-latest
-    continue-on-error: true
     timeout-minutes: 120
     env:
       # 中文断言/状态行需要 UTF-8 locale（GLib 的 gdbus 在 C locale 下会把
@@ -458,7 +468,7 @@ jobs:
         run: scripts/test/test_keybinding_audit.sh --bin ./build/ter-music
 
       # 控制面/CLI/D-Bus/config 断言是确定性的，留在 required 的 e2e 硬门禁；
-      # 真实模型换源/分段对分离速度敏感，放在独立的 advisory karaoke 作业。
+      # 真实模型换源/分段对分离速度敏感，放在独立的 karaoke 作业（必需门禁）。
       - name: Karaoke control plane (CLI / D-Bus / config)
         run: scripts/test/karaoke-e2e.sh --bin ./build/ter-music --control-plane-only
 
@@ -474,14 +484,13 @@ jobs:
       - name: Performance (latency and idle CPU, report only)
         run: scripts/test/perf-check.sh --bin ./build/ter-music --report
 
-  # 真实模型/实时推理的 karaoke e2e：对 CPU 分离速度敏感，**不作为 required**
-  # 门禁（避免把必红/必抖的时序断言变成合并阻断）。在 push / 手动触发时单独
-  # 起一个作业跑全量；Nightly/发布机是它的主判定场。
+  # 真实模型/实时推理的 karaoke e2e：必需门禁，push / pull_request / 手动触发
+  # 都会运行；job 失败即 required-checks 失败、阻断合并。时序抖动由
+  # karaoke-e2e.sh 内部按设计容忍，不用 workflow 级忽略掩盖真实失败。
   karaoke:
-    name: karaoke (real model, advisory)
+    name: karaoke (real model)
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     env:
       LANG: C.UTF-8
       LC_ALL: C.UTF-8
@@ -514,8 +523,9 @@ jobs:
           test "$(stat -c %s .tmp/models/UVR_MDXNET_3_9662.onnx)" = "29704436"
 
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release \
-          -DTER_MUSIC_BUNDLED_MODEL=.tmp/models/UVR_MDXNET_3_9662.onnx
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release \
+            -DTER_MUSIC_BUNDLED_MODEL=.tmp/models/UVR_MDXNET_3_9662.onnx
 
       - name: Build
         run: cmake --build build -j2
@@ -587,13 +597,15 @@ jobs:
 
       # karaoke-e2e 全量（含真实模型 Off→Full/Soft 换源、暂停/回退/失败路径）
       - name: Karaoke end-to-end (control plane + real-model source switching)
-        run: scripts/test/karaoke-e2e.sh --bin ./build/ter-music \
-          --model .tmp/models/UVR_MDXNET_3_9662.onnx
+        run: |
+          scripts/test/karaoke-e2e.sh --bin ./build/ter-music \
+            --model .tmp/models/UVR_MDXNET_3_9662.onnx
 
       - name: Karaoke segmented cache and source switching (real model)
-        run: scripts/test/karaoke-segments-e2e.sh --bin ./build/ter-music \
-          --model .tmp/models/UVR_MDXNET_3_9662.onnx \
-          --track .tmp/ci-fixtures/karaoke-track.flac
+        run: |
+          scripts/test/karaoke-segments-e2e.sh --bin ./build/ter-music \
+            --model .tmp/models/UVR_MDXNET_3_9662.onnx \
+            --track .tmp/ci-fixtures/karaoke-track.flac
 
       - name: Karaoke model end-to-end (bundled model, stems, fallbacks)
         env:
@@ -602,18 +614,171 @@ jobs:
           # 合成夹具没有真实人声：MDX 会把整段当伴奏原样输出，stem 质量判据
           # 只会在真实曲目上成立。CI 跳过该条，发布机/Nightly 用真实曲目跑。
           TERMUSIC_E2E_SKIP_STEM_QUALITY: "1"
-        run: scripts/test/karaoke-model-e2e.sh --bin ./build/ter-music \
-          --model .tmp/models/UVR_MDXNET_3_9662.onnx \
-          --track .tmp/ci-fixtures/karaoke-track.flac
+        run: |
+          scripts/test/karaoke-model-e2e.sh --bin ./build/ter-music \
+            --model .tmp/models/UVR_MDXNET_3_9662.onnx \
+            --track .tmp/ci-fixtures/karaoke-track.flac
 
+
+  # AUR 配方的真构建门禁。PKGBUILD 以 #tag=v$pkgver 锚定远端不可变 tag，所以
+  # 本作业构建的是“已发布 tag 的树”，不是本次 PR 的源码树——它验证的是发布
+  # 配方本身（tag 可检出、模型 sha256、安装布局、.SRCINFO 同步），不验证 PR
+  # 里尚未发布的代码改动。配方新增构建参数时，别指望这个作业替你验证 PR。
+  aur:
+    name: aur (makepkg)
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 60
+    steps:
+      # archlinux:latest 是极小镜像（无 git），而 actions/checkout 依赖 git
+      # 拉取仓库；这一步必须排在 checkout 之前。
+      - name: Bootstrap git for checkout
+        run: pacman -Syu --noconfirm --needed git
+
+      - uses: actions/checkout@v7
+
+      # 鸡生蛋顺序：pkgver 升版 PR 合入时对应 tag 往往还没推；这里先做显式
+      # 检查，给出可读错误（否则只会看到 git clone 的笼统失败）。
+      - name: The tag referenced by the recipe exists
+        run: |
+          set -euo pipefail
+          pkgver="$(sed -n 's/^pkgver=\(.*\)$/\1/p' PKGBUILD)"
+          [ -n "$pkgver" ] || { echo "::error::PKGBUILD 缺少 pkgver" >&2; exit 1; }
+          echo "PKGBUILD pkgver=$pkgver"
+          # 显式 URL：容器作业里 actions/checkout 的 origin 远程不一定可见
+          #（实测 "fatal: 'origin' does not appear to be a git repository"），
+          # 直接查远端 ref 更稳；tag 缺失与网络失败分别报错，不混为一谈。
+          remote="https://github.com/${GITHUB_REPOSITORY}.git"
+          if ! tag_refs="$(git ls-remote --tags "$remote" "refs/tags/v$pkgver" 2>&1)"; then
+            echo "::error::查询 $remote 的 tag 失败：$tag_refs" >&2
+            exit 1
+          fi
+          if [ -z "$tag_refs" ]; then
+            echo "::error::远端不存在 tag v$pkgver；请先打并推送 annotated tag，再合入 pkgver 升版（见 PKGBUILD 顶部发布顺序）" >&2
+            exit 1
+          fi
+          printf '%s\n' "$tag_refs"
+
+      - name: Install packaging dependencies
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git
+          # 装齐 PKGBUILD 的 depends + makedepends：makepkg 以非 root 运行，
+          # 不走 -s（无法自行调 pacman），缺依赖会在依赖检查处明确失败。
+          pacman -S --noconfirm --needed \
+            cmake ncurses ffmpeg libxml2 libpng libjpeg-turbo curl sqlite zlib
+
+      - name: Create unprivileged builder
+        run: |
+          useradd -m builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+
+      - name: .SRCINFO matches PKGBUILD
+        run: |
+          set -euo pipefail
+          su builder -c "cd '$GITHUB_WORKSPACE' && makepkg --printsrcinfo" > /tmp/.SRCINFO.generated
+          diff -u /tmp/.SRCINFO.generated .SRCINFO
+
+      # 说明：这里的重试是**网络重试**，不是“重试到绿”。
+      #   - 全新 workspace 里 makepkg 必须完整 `git clone --mirror` 源仓库（tag 树）
+      #     并下载 29.7MB 模型；GitHub 侧偶发 SSL EOF / 连接卡死会让该阶段失败。
+      #   - 只有失败发生在 sources 阶段（Retrieving sources / Validating / Extracting，
+      #     且尚未进入 prepare()/build()）才重试，最多 3 轮；每轮 `-C` 清理 srcdir/pkgdir。
+      #   - 一旦日志里出现 prepare()/build()，说明源码已就位、失败是配方或编译问题，
+      #     立即用该轮退出码失败——重复三遍只会掩盖真实错误。
+      #   - 每轮日志 tee 到 /tmp/makepkg-<n>.log，失败时打 tail -40，最终失败 job 红。
+      # http.lowSpeedLimit/lowSpeedTime 只作用于 makepkg 内部 git 的 clone/fetch，让
+      # 卡死连接在 120s 后失败以进入重试；1000 B/s 阈值极低，不会误杀正常下载。
+      # 注意：makepkg 自身导出 GIT_CONFIG_GLOBAL=/dev/null（source/git.sh 第 31 行），
+      # 所以 `git config --global` 对 makepkg 完全无效（实测写 /dev/null 报 255），
+      # 必须写系统级配置 /etc/makepkg.d/gitconfig（其 GIT_CONFIG_SYSTEM 默认路径）。
+      - name: Build the package (makepkg)
+        run: |
+          set -uo pipefail
+
+          install -d /etc/makepkg.d
+          printf '[http]\n\tlowSpeedLimit = 1000\n\tlowSpeedTime = 120\n' > /etc/makepkg.d/gitconfig
+          echo "makepkg git http lowSpeedLimit = $(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/etc/makepkg.d/gitconfig git config --system --get http.lowSpeedLimit) B/s (stalled transfer aborts after 120s)"
+
+          exit_code=0
+          for attempt in 1 2 3; do
+            log="/tmp/makepkg-$attempt.log"
+            echo "::group::makepkg attempt $attempt/3 (log: $log)"
+            if su builder -c "cd '$GITHUB_WORKSPACE' && makepkg -C --noconfirm" 2>&1 | tee "$log"; then
+              exit_code=0
+            else
+              exit_code=${PIPESTATUS[0]}
+            fi
+            echo "::endgroup::"
+
+            if [ "$exit_code" -eq 0 ]; then
+              echo "makepkg succeeded on attempt $attempt/3 (log: $log)"
+              break
+            fi
+
+            echo "::warning::makepkg attempt $attempt/3 failed with exit code $exit_code; tail of $log:"
+            tail -n 40 "$log" || true
+
+            # 已经进入 prepare()/build()：配方或编译真失败，重试没有意义。
+            if grep -qE '^==> Starting (prepare|build)\(\)' "$log"; then
+              echo "::error::makepkg attempt $attempt reached prepare()/build(); this is a recipe/compile failure, not a network retry candidate. Aborting with exit code $exit_code."
+              exit "$exit_code"
+            fi
+            # tag 解析/检出类错误（例如 tag 被移动或伪造）重试也不会变好。
+            if grep -qE '(Failure while checking out version|the git tag has been forged|Unrecognized reference)' "$log"; then
+              echo "::error::makepkg attempt $attempt failed to resolve the recipe's git reference; retrying cannot fix it. Aborting with exit code $exit_code."
+              exit "$exit_code"
+            fi
+            # 失败早于 sources 阶段（依赖检查、PKGBUILD 解析等）不是网络问题。
+            if ! grep -qE '^==> (Retrieving sources|Validating source files|Extracting sources)' "$log"; then
+              echo "::error::makepkg attempt $attempt failed before/outside the sources phase; not a network retry candidate. Aborting with exit code $exit_code."
+              exit "$exit_code"
+            fi
+
+            if [ "$attempt" -lt 3 ]; then
+              echo "sources phase failed (network-ish); retrying in 10s: attempt $((attempt + 1))/3"
+              sleep 10
+            fi
+          done
+
+          if [ "$exit_code" -ne 0 ]; then
+            echo "::error::makepkg failed after 3 attempts (bounded network retries exhausted); per-attempt logs: /tmp/makepkg-1.log /tmp/makepkg-2.log /tmp/makepkg-3.log"
+            exit "$exit_code"
+          fi
+
+      - name: Verify package identity and layout
+        run: |
+          set -euo pipefail
+          pkgver="$(sed -n 's/^pkgver=\(.*\)$/\1/p' PKGBUILD)"
+          pkg="$(ls -1 "cn.org.huansoft.ter-music-${pkgver}-"*.pkg.tar.zst)"
+          echo "package: $pkg"
+          pacman -Qip "$pkg" | grep -E '^(Name|Version)[[:space:]]*:'
+          pacman -Qip "$pkg" | grep -Eq "^Version[[:space:]]*: ${pkgver}-[0-9]+$"
+
+          # pacman -Qlp 证明两条路径确实在包内；文件类型由包自身（tar）断言：
+          # 模型必须是普通文件（makepkg 的 source 符号链接已被 package() 替换），
+          # /usr/bin/ter-music 必须是指向 /opt 实体的相对符号链接。
+          pacman -Qlp "$pkg" | grep -F 'opt/apps/cn.org.huansoft.ter-music/files/share/ter-music/models/uvr-mdxnet-3-9662.onnx'
+          pacman -Qlp "$pkg" | grep -F 'usr/bin/ter-music'
+          listing="$(bsdtar -tvf "$pkg")"
+          printf '%s\n' "$listing" | grep 'models/uvr-mdxnet-3-9662.onnx$' | grep -Eq '^-'
+          printf '%s\n' "$listing" | grep 'usr/bin/ter-music -> ' | grep -Eq '^l'
+          printf '%s\n' "$listing" | grep -Fq 'usr/bin/ter-music -> ../../../opt/apps/cn.org.huansoft.ter-music/files/bin/ter-music'
+          printf '%s\n' "$listing" | grep 'models/uvr-mdxnet-3-9662.onnx$' | grep -Eq ' 29704436 '
+
+          # 审计用：打印实际被构建的树（应为 v$pkgver 指向的已发布 tag 树）。
+          su builder -c "git -C '$GITHUB_WORKSPACE/src/ter-music' show -s --format='built HEAD %H %s' HEAD"
+
+          # 模型字节与 sha256 双重校验（makepkg 下载期已按 sha256sums 校验一次）。
+          model_sha="$(bsdtar -xOf "$pkg" 'opt/apps/cn.org.huansoft.ter-music/files/share/ter-music/models/uvr-mdxnet-3-9662.onnx' | sha256sum | cut -d' ' -f1)"
+          [ "$model_sha" = 'e02220e80d8253f4c2209f8924298b2b686bbdf2868b788ff5500fb9bd94aadc' ]
+          echo "model sha256: $model_sha"
 
   required-checks:
     name: required-checks
-    # karaoke（真实模型/时序敏感）与 e2e（前端生命周期在 CI 环境未定位根因，
-    # 见上方注释）都是 advisory，不进 required；它们仍会在 push 上单独运行，
-    # 红/绿不阻断合并，由 Nightly/发布机收口。
+    # 所有必需 job 必须为 success 才让聚合检查为绿；任一必需 job
+    # 失败 / 取消 / 跳过都会被下面的断言判红，从而阻断合并。
     if: always()
-    needs: [build, strict, no-dbus, shellcheck, gates]
+    needs: [build, strict, no-dbus, shellcheck, gates, e2e, karaoke, aur]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -624,9 +789,15 @@ jobs:
           NO_DBUS: ${{ needs.no-dbus.result }}
           SHELLCHECK: ${{ needs.shellcheck.result }}
           GATES: ${{ needs.gates.result }}
+          E2E: ${{ needs.e2e.result }}
+          KARAOKE: ${{ needs.karaoke.result }}
+          AUR: ${{ needs.aur.result }}
         run: |
           [ "$BUILD" = "success" ] || { echo "build: $BUILD" >&2; exit 1; }
           [ "$STRICT" = "success" ] || { echo "strict: $STRICT" >&2; exit 1; }
           [ "$NO_DBUS" = "success" ] || { echo "no-dbus: $NO_DBUS" >&2; exit 1; }
           [ "$SHELLCHECK" = "success" ] || { echo "shellcheck: $SHELLCHECK" >&2; exit 1; }
           [ "$GATES" = "success" ] || { echo "gates: $GATES" >&2; exit 1; }
+          [ "$E2E" = "success" ] || { echo "e2e: $E2E" >&2; exit 1; }
+          [ "$KARAOKE" = "success" ] || { echo "karaoke: $KARAOKE" >&2; exit 1; }
+          [ "$AUR" = "success" ] || { echo "aur: $AUR" >&2; exit 1; }

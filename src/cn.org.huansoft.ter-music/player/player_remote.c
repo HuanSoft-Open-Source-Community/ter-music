@@ -329,28 +329,6 @@ static DBusMessage *remote_call_ii(const char *interface_name, const char *metho
     return remote_call_finish(message, timeout_ms);
 }
 
-/* 三个 int32（GetCoverArt 的列/行/字符集） */
-static DBusMessage *remote_call_iii(const char *interface_name, const char *method,
-                                    int timeout_ms, int a0, int a1, int a2)
-{
-    if (!g_remote.connection) {
-        return NULL;
-    }
-    DBusMessage *message = NULL;
-    if (!remote_call_begin(interface_name, method, timeout_ms, &message)) {
-        return NULL;
-    }
-    DBusMessageIter iter;
-    dbus_message_iter_init_append(message, &iter);
-    dbus_int32_t v0 = (dbus_int32_t)a0;
-    dbus_int32_t v1 = (dbus_int32_t)a1;
-    dbus_int32_t v2 = (dbus_int32_t)a2;
-    dbus_message_iter_append_basic(&iter, DBUS_TYPE_INT32, &v0);
-    dbus_message_iter_append_basic(&iter, DBUS_TYPE_INT32, &v1);
-    dbus_message_iter_append_basic(&iter, DBUS_TYPE_INT32, &v2);
-    return remote_call_finish(message, timeout_ms);
-}
-
 /* 单个 int64 参数（Control.SeekTo 的微秒） */
 static DBusMessage *remote_call_x(const char *interface_name, const char *method,
                                   int timeout_ms, int64_t arg)

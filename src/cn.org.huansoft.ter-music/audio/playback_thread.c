@@ -65,6 +65,8 @@ static int init_resampler(SwrContext *swr_ctx,
                           int output_sample_rate)
 {
 #if LIBAVUTIL_VERSION_MAJOR >= 57
+    /* 新接口直接取 ch_layout；input_channels 仅旧版 channel_layout 路径需要 */
+    (void)input_channels;
     AVChannelLayout in_ch_layout = codec_ctx->ch_layout;
     AVChannelLayout out_ch_layout;
     av_channel_layout_default(&out_ch_layout, output_channels);
@@ -1150,7 +1152,6 @@ void *play_audio_thread(void *arg)
     extern int g_audio_bit_depth;
     extern char g_audio_codec_name[32];
     extern int g_pending_playback_index;
-    extern int g_play_thread_active;
     extern int g_play_thread_finished;
     extern int g_cue_offset;
 
@@ -1286,7 +1287,7 @@ void *play_audio_thread(void *arg)
         int64_t stream_duration_sec = 0;
 
         /* Try stream-level duration first — more accurate for most formats */
-        for (int i = 0; i < fmt_ctx->nb_streams; i++) {
+        for (unsigned i = 0; i < fmt_ctx->nb_streams; i++) {
             if (fmt_ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
                 AVRational time_base = fmt_ctx->streams[i]->time_base;
                 int64_t stream_dur = fmt_ctx->streams[i]->duration;
@@ -1350,9 +1351,9 @@ void *play_audio_thread(void *arg)
 
     core_notify_state_changed();
 
-    for (int i = 0; i < fmt_ctx->nb_streams; i++) {
+    for (unsigned i = 0; i < fmt_ctx->nb_streams; i++) {
         if (fmt_ctx->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_AUDIO) {
-            audio_stream_index = i;
+            audio_stream_index = (int)i;
             break;
         }
     }
