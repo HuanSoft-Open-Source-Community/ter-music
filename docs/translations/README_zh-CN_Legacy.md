@@ -55,7 +55,7 @@ Ter-Music者，端闱之乐部也。以斐氏FFmpeg解声，纽氏ncursesw绘界
 
 ### Arch Linux
 
-AUR之方已备为`cn.org.huansoft.ter-music`，然**不投于AUR**；其以不可移之发布tag锚其源（`#tag=v$pkgver`，今为`v26.4.1.0`），方之版恒随`pkgver`。每发一版，皆以`PKGBUILD`与`.SRCINFO`附于GitHub Release；CI之`aur (makepkg)`作业营构该tag之树，方之版、tag或`.SRCINFO`有一不合即败。可由下方源码营构，或用 [BUILD_GUIDE.md](../BUILD_GUIDE.md) 所述本地封装之产。其方列 `onnxruntime-cpu` 为汰聲之可择依；AUR 之包由源營構，故汰聲用系統之 ONNX Runtime，而非二進制包中之靜本。
+AUR之方已备为`cn.org.huansoft.ter-music`，然**不投于AUR**；其以不可移之发布tag锚其源（`#tag=v$pkgver`，今为`v26.4.1.0`），方之版恒随`pkgver`。自下一Release起，每发一版，皆以`PKGBUILD`与`.SRCINFO`附于GitHub Release；`v26.4.1.0`先於此流，故未附。CI之`aur (makepkg)`作业营构该tag之树，方之版、tag或`.SRCINFO`有一不合即败。可由下方源码营构，或用 [BUILD_GUIDE.md](../BUILD_GUIDE.md) 所述本地封装之产。其方列 `onnxruntime-cpu` 为汰聲之可择依；AUR 之包由源營構，故汰聲用系統之 ONNX Runtime，而非二進制包中之靜本。
 
 ### 由源码营构
 

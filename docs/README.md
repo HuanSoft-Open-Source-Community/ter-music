@@ -55,7 +55,7 @@ The player has two planes: a **core** that owns the audio device, transport and 
 
 ### Arch Linux
 
-The AUR recipe is prepared as `cn.org.huansoft.ter-music` but is **not submitted to the AUR**; it pins the immutable release tag (`#tag=v$pkgver`, currently `v26.4.1.0`), so the recipe version always tracks `pkgver`. Every release attaches `PKGBUILD` and `.SRCINFO` to the GitHub Release, and CI's `aur (makepkg)` job builds the tagged tree and fails if the recipe version, the tag or `.SRCINFO` disagree. Build from source below, or use the locally built packages described in [BUILD_GUIDE.md](BUILD_GUIDE.md). The recipe lists `onnxruntime-cpu` as an optional dependency for karaoke; it builds from source, so karaoke uses the system ONNX Runtime instead of the static copy in the binary packages.
+The AUR recipe is prepared as `cn.org.huansoft.ter-music` but is **not submitted to the AUR**; it pins the immutable release tag (`#tag=v$pkgver`, currently `v26.4.1.0`), so the recipe version always tracks `pkgver`. From the next release on, every release attaches `PKGBUILD` and `.SRCINFO` to the GitHub Release; `v26.4.1.0` predates `release-aur`, so it carries neither. CI's `aur (makepkg)` job builds the tagged tree and fails if the recipe version, the tag or `.SRCINFO` disagree. Build from source below, or use the locally built packages described in [BUILD_GUIDE.md](BUILD_GUIDE.md). The recipe lists `onnxruntime-cpu` as an optional dependency for karaoke; it builds from source, so karaoke uses the system ONNX Runtime instead of the static copy in the binary packages.
 
 ### Build from source
 

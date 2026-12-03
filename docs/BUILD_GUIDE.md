@@ -432,7 +432,7 @@ Release 创建并发布后，两个工作流在 `release: published` 上追加�
 - `cd-freedesktop`（`ubuntu-latest`，动态链接）：checkout 该 tag，以 `-DSTATIC_LINKING=OFF -DTER_MUSIC_ONNXRUNTIME_STATIC=OFF` 构建，断言两项 CMakeCache 为 OFF、`ldd` 的六个 FFmpeg 库为动态、`ter-music version` 含该 tag；产出 `dist/ter-music-<tag>-freedesktop-x86_64.tar.gz`（内含 `ter-music`、`LICENSE`、`README.md`）并 `gh release upload --clobber`。构建失败则工作流红、不产生资产。
 - `release-aur`（`archlinux:latest`，默认分支）：断言 `pkgver` 等于 tag 去 `v`、`source` 为 `#tag=v$pkgver` 且无 `#commit=`、远端 tag 存在；重新生成 `.SRCINFO` 并与仓库版本 diff，再把 `PKGBUILD` 与 `.SRCINFO` 上传到同一 Release。默认分支的配方版本与 tag 不一致时直接失败，不会上传错版本。
 
-两者都只在 Release 发布后运行，因此发布顺序是「构建 → 验收 → 打 tag → 合入升版 → 创建并发布 Release → 确认 18 个构建资产 + 2 个配方资产 + 1 个 freedesktop 资产（异步）」。v26.4.1.0 实际为 19 个（18 个构建产物 + 1 个 CD 生成的 freedesktop 包），`release-aur` 自下一个 Release 起生效。
+两者默认由 `release: published` 触发，也可用 `workflow_dispatch` 对同一 tag 手动补跑（资产都在 Release 创建之后追加），因此发布顺序是「构建 → 验收 → 打 tag → 合入升版 → 创建并发布 Release → 确认 18 个构建资产 + 2 个配方资产 + 1 个 freedesktop 资产（异步）」。v26.4.1.0 实际为 19 个（18 个构建产物 + 1 个 CD 生成的 freedesktop 包），`release-aur` 自下一个 Release 起生效。
 
 ## 10. 故障排除
 
