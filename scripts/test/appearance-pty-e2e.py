@@ -80,8 +80,9 @@ def run_case(binary, name, mode=None, reply_after=None, reply=b"", replies=None,
              config_version=None, duration=3.6, key_steps=None,
              user_layout=None, layout_sel=None, focus_at=None, term=None,
              extra_args=None, snapshots=None, prep=None, wrapper=None,
-             latency_keys=None):
+             latency_keys=None, size=(24, 80)):
     """运行一个 pty 场景，返回 Result（含原始输出、探测次数与落盘配置）。"""
+    rows, cols = size
     root = tempfile.mkdtemp(prefix="tm-appearance-", dir="/tmp")
     home = os.path.join(root, "home")
     cache = os.path.join(root, "cache")
@@ -134,7 +135,7 @@ def run_case(binary, name, mode=None, reply_after=None, reply=b"", replies=None,
             os.execvpe(argv[0], argv, env)
         finally:
             os._exit(1)
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
     started = time.time()
     reply_at = None
@@ -218,7 +219,7 @@ def run_case(binary, name, mode=None, reply_after=None, reply=b"", replies=None,
                     pass
 
     for label, length in snap_taken:
-        screen = Screen(24, 80)
+        screen = Screen(rows, cols)
         screen.feed(result.out[:length])
         # compressed=True 去掉宽字符占位空格，便于中文子串断言。
         result.screens[label] = [line.rstrip() for line in screen.lines(compressed=True)]
@@ -238,13 +239,14 @@ def saved_value(saved, tag):
 
 def quick_tui(binary, env, seconds=3.0):
     """跑一次 TUI 再 q 退出；用于让程序自己建好 library.db 骨架。"""
+    rows, cols = 24, 80
     pid, fd = pty.fork()
     if pid == 0:
         try:
             os.execvpe(binary, [binary, "--frontend=local"], env)
         finally:
             os._exit(1)
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
     deadline = time.time() + seconds
     while time.time() < deadline:
         try:
@@ -966,7 +968,11 @@ def run_suite(binary, only=None):
 
     @case
     def stage_preset():
-        r = run_case(binary, "stage-preset", mode=1, layout_sel="stage")
+        # 24x80 下 stage 布局的频谱只有 3 行（可读高度 4 行），会触发
+        # compact fallback（信息 + 控制区），亮色表断言需要完整布局才成立；
+        # 因此用能放下五个窗格的 30x100 终端验证预设亮色表。
+        r = run_case(binary, "stage-preset", mode=1, layout_sel="stage",
+                     size=(30, 100))
         checks = [
             ({236, 94, 24, 28, 90} <= r.colours, "stage 预设亮色表完整生效"),
             (not (r.colours & {37, 198, 208, 10}), "stage 亮色下无暗色值"),

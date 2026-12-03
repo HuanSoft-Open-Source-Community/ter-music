@@ -230,11 +230,25 @@ else
 fi
 state=""
 track=""
-for _ in $(seq 1 20); do
-    state="$(play_state)"
-    track="$(cur_track_path)"
-    [ "$state" = "playing" ] && break
-    sleep 0.3
+# 一次 Info.GetInfo 同时取 state 与 track，避免两次 RPC 之间跨过 EOS/单曲循环
+# 交接窗口，造成“state=playing 但 track 已被清空”的假象；采样间隔收紧到 0.1s，
+# 让 0.05s 素材的单曲循环也能稳定命中在播状态（断言仍要求真的 playing + 正确曲目）。
+for _ in $(seq 1 60); do
+    snapshot="$(info_json)"
+    state="$(printf '%s' "$snapshot" | python3 -c '
+import json, sys
+try:
+    print(json.load(sys.stdin)["playback"]["state"])
+except Exception:
+    print("?")' 2>/dev/null)"
+    track="$(printf '%s' "$snapshot" | python3 -c '
+import json, sys
+try:
+    print((json.load(sys.stdin).get("track") or {}).get("path") or "")
+except Exception:
+    print("")' 2>/dev/null)"
+    [ "$state" = "playing" ] && [ -n "$track" ] && break
+    sleep 0.1
 done
 if [ "$state" = "playing" ]; then
     ok "播的是最后一行（Info 快照 playback.state=playing）"

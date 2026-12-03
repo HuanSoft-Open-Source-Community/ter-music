@@ -88,9 +88,14 @@ info "启动 TUI（远端前端），它会把核心拉起来"
 python3 - "$TM_BIN" "$WORK_DIR/music" "$WORK_DIR/tui.pid" <<'PY' &
 import os, pty, sys
 bin_path, music, pid_path = sys.argv[1], sys.argv[2], sys.argv[3]
+# 伪终端同样要有可用的 TERM：非交互环境（GitHub Actions 等）不设置 TERM，
+# 子进程里的 ncurses initscr() 会直接失败退出，前端就拉不起核心。
+env = dict(os.environ)
+if not env.get("TERM"):
+    env["TERM"] = "xterm-256color"
 pid, fd = pty.fork()
 if pid == 0:
-    os.execve(bin_path, [bin_path, "-o", music], dict(os.environ))
+    os.execve(bin_path, [bin_path, "-o", music], env)
 open(pid_path, "w").write(str(pid))
 while True:
     try:
