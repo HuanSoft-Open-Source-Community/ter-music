@@ -897,11 +897,12 @@ ter-music Quick Start Guide
   The root fix is upstream: PR #295 is merged into linyaps-box release/2.3
   (merge commit 31ddf04, 2026-11-20) and makes the forwarder consume the bytes
   it already wrote when TryAgain is returned with k > 0; it covers ll-box
-  <= 2.3.5. No release contains it yet (the latest is still 2.3.5) and master
-  does not carry it, so check that the tag you install contains it and do not
-  assume the next release will.
+  <= 2.3.5. Upstream linyaps-box 2.3.6 (released 2026-11-27, tag 2.3.6 =
+  31ddf04, the PR #295 merge commit) already contains the fix, but master does
+  not carry it and the deepin/linglong distribution source has not picked it up
+  yet, so check that the tag you install contains it.
   There is no plan to publish a UAB with the next ter-music Release; UAB
-  artefacts are planned to be published after the upstream fix is released.
+  artefacts remain withheld until a distribution source ships 2.3.6.
   TER_MUSIC_TTY_REPAIR_BACKSTOP_MS, an undocumented tuning variable, was
   removed with the timer fallback; it only configured that fallback, so setting
   it now has no effect.

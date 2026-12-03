@@ -238,9 +238,11 @@
   或俟端闈易其修廣、易其視，或復見據而後覆。
   根治在上游：PR #295 已合於 linyaps-box 之 release/2.3（合併之提交 31ddf04，
   2026年11月20日），其轉發於 TryAgain 且 k > 0 時改為消費已寫之字節；所及
-  ll-box ≤ 2.3.5。今尚無含此修之發行（最新發行仍 2.3.5），master 亦未載之，
-  故裝時宜核所用 tag 果含此修，勿遽謂次版必含。ter-music 次一 Release 擬不發布
-  UAB，俟上游之修既出而後發布。TER_MUSIC_TTY_REPAIR_BACKSTOP_MS 者，
+  ll-box ≤ 2.3.5。今上游 linyaps-box 2.3.6 已於 2026-11-27 發布（tag 2.3.6 =
+  31ddf04，即 PR #295 之合併提交），其修既出；然 master 未載之，deepin/linglong
+  之發行源亦未落實此版，故裝時宜核所用 tag 果含此修。
+  ter-music 次一 Release 擬不發布 UAB，UAB 之產物仍緩，
+  俟發行源落實 2.3.6 而後發布。TER_MUSIC_TTY_REPAIR_BACKSTOP_MS 者，
   未載於典冊之調參也，惟司已刪之時計兜底；已隨其去，今設之無驗。
 
 十四、離開

@@ -697,9 +697,10 @@ ter-music 快速上手
   损坏，不会被主动重绘，可能要等到终端缩放、切换视图或出现新证据才被覆盖。
   根治在上游：PR #295 已合入 linyaps-box release/2.3（merge commit 31ddf04，
   2026-11-20），转发在 TryAgain 且 k > 0 时改为消费已写出的字节；影响
-  ll-box ≤ 2.3.5。目前还没有包含该修复的发行版（最新发行版仍是 2.3.5），
-  master 也尚未带上它，因此安装前应确认所用 tag 是否包含，不要假定下一个版本
-  一定包含。
-  ter-music 的下一个 Release 计划不包含 UAB；UAB 产物计划等上游修复释出后
-  再发布。TER_MUSIC_TTY_REPAIR_BACKSTOP_MS 是未文档化的调参变量，只用于调节被
-  删除的计时兜底；它已随该兜底一并移除，现在设置它没有任何效果。
+  ll-box ≤ 2.3.5。上游 linyaps-box 2.3.6 已于 2026-11-27 发布（tag 2.3.6 =
+  31ddf04，即 PR #295 的合并提交），该修复已在上游释出；但 master 尚未带上
+  它，deepin/linglong 发行源也尚未落实该版本，因此安装前应确认所用 tag 是否
+  包含。
+  ter-music 的下一个 Release 计划不包含 UAB；UAB 产物仍缓发，待发行源落实
+  2.3.6 后再发布。TER_MUSIC_TTY_REPAIR_BACKSTOP_MS 是未文档化的调参变量，
+  只用于调节被删除的计时兜底；它已随该兜底一并移除，现在设置它没有任何效果。
