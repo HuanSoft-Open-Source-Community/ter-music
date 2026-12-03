@@ -508,12 +508,14 @@ def run_suite(binary, only=None):
 
     @case
     def anchorless_reply():
-        # 第二道防线：ESC 已被别处消费；约 1s 后到达的合法 anchorless 余片
-        # 仍须在“查询应答窗口”内被整段吞掉并触发变体重算（且不上屏）。
+        # 第二道防线：ESC 已被别处消费；注入点必须落在启动探测的 3.0s 应答窗口内。
+        # 历史上这里写 3.0s，正好压在 APPEARANCE_REPLY_WINDOW_MS=3000 的边界上：
+        # 慢机器上「读到首字节 → 完成分类」跨过 deadline，余片会被当普通输入回放，
+        # 变体重算不触发（CI run 47184647545 的 anchorless_reply/anchorless_reply_st）。
         r = run_case(binary, "anchorless-reply", mode=0,
                      duration=4.6,
                      snapshots=[(4.0, "after_reply")],
-                     key_steps=[(3.0, b"]11;rgb:ffff/ffff/ffff\x07")])
+                     key_steps=[(1.5, b"]11;rgb:ffff/ffff/ffff\x07")])
         screen = screen_text(r, "after_reply")
         checks = [
             (r.queries >= 1, "启动探测已发出 OSC11 查询（窗口开启）"),
@@ -526,9 +528,10 @@ def run_suite(binary, only=None):
     @case
     def anchorless_reply_st():
         # t11 F1：ST（ESC '\\'）终止的 anchorless 应答必须与 BEL 一样被整段吞掉。
+        # 注入点 1.5s：离 3.0s 应答窗口边界留出足够余量（原 3.0s 压线，CI 慢机必红）。
         r = run_case(binary, "anchorless-reply-st", mode=0, duration=4.6,
                      snapshots=[(4.0, "after_reply")],
-                     key_steps=[(3.0, b"]11;rgb:ffff/ffff/ffff\x1b\\")])
+                     key_steps=[(1.5, b"]11;rgb:ffff/ffff/ffff\x1b\\")])
         screen = screen_text(r, "after_reply")
         checks = [
             (r.queries >= 1, "启动探测已发出 OSC11 查询（窗口开启）"),
