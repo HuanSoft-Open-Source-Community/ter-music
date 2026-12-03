@@ -178,8 +178,9 @@ jobs:
             zlib1g-dev
 
       - name: Configure (strict warnings)
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release \
-          -DCMAKE_C_FLAGS="-Wall -Wextra -Werror"
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS="-Wall -Wextra -Werror"
 
       - name: Build
         run: cmake --build build -j2
@@ -513,8 +514,9 @@ jobs:
           test "$(stat -c %s .tmp/models/UVR_MDXNET_3_9662.onnx)" = "29704436"
 
       - name: Configure
-        run: cmake -B build -DCMAKE_BUILD_TYPE=Release \
-          -DTER_MUSIC_BUNDLED_MODEL=.tmp/models/UVR_MDXNET_3_9662.onnx
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release \
+            -DTER_MUSIC_BUNDLED_MODEL=.tmp/models/UVR_MDXNET_3_9662.onnx
 
       - name: Build
         run: cmake --build build -j2
@@ -634,11 +636,19 @@ jobs:
           pkgver="$(sed -n 's/^pkgver=\(.*\)$/\1/p' PKGBUILD)"
           [ -n "$pkgver" ] || { echo "::error::PKGBUILD 缺少 pkgver" >&2; exit 1; }
           echo "PKGBUILD pkgver=$pkgver"
-          if ! git ls-remote --tags origin "refs/tags/v$pkgver" | grep -q .; then
+          # 显式 URL：容器作业里 actions/checkout 的 origin 远程不一定可见
+          #（实测 "fatal: 'origin' does not appear to be a git repository"），
+          # 直接查远端 ref 更稳；tag 缺失与网络失败分别报错，不混为一谈。
+          remote="https://github.com/${GITHUB_REPOSITORY}.git"
+          if ! tag_refs="$(git ls-remote --tags "$remote" "refs/tags/v$pkgver" 2>&1)"; then
+            echo "::error::查询 $remote 的 tag 失败：$tag_refs" >&2
+            exit 1
+          fi
+          if [ -z "$tag_refs" ]; then
             echo "::error::远端不存在 tag v$pkgver；请先打并推送 annotated tag，再合入 pkgver 升版（见 PKGBUILD 顶部发布顺序）" >&2
             exit 1
           fi
-          git ls-remote --tags origin "refs/tags/v$pkgver"
+          printf '%s\n' "$tag_refs"
 
       - name: Install packaging dependencies
         run: |
