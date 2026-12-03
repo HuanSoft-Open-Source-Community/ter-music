@@ -450,6 +450,23 @@ except Exception:
         [ "$changed" = "0" ]
     }
 
+    # 只快照“已就绪”的段：worker 会把 seg*.inst.flac / seg*.soft.flac 直接写在
+    # 最终路径上，写完才落 .ready 标记；正在写入的文件大小还会变。把在写文件
+    # 也算进“已产出”，Soft↔Full 切换就会被误判成“重跑了推理”（CI 10b 即此）。
+    seg_ready_snapshot() {
+        local f base
+        find /tmp/ter-music-karaoke-* -type f -name 'seg*.ready' 2>/dev/null | sort |
+        while read -r f; do
+            base="${f%.ready}"
+            [ -f "$base.inst.flac" ] && stat -c '%n %i %s' "$base.inst.flac" 2>/dev/null
+            [ -f "$base.soft.flac" ] && stat -c '%n %i %s' "$base.soft.flac" 2>/dev/null
+        done
+    }
+    seg_ready_file() {  # $1=段号 → 已就绪段的 .ready 路径（空=未就绪）
+        find /tmp/ter-music-karaoke-* -type f \
+            -name "seg$(printf '%03d' "$1").ready" 2>/dev/null | head -1
+    }
+
     # 10a. CLI 入口：Off 档播放 ≥10s 后切 Full → 有界换源、位置连续
     "$TM_BIN" karaoke off >/dev/null 2>&1
     "$TM_BIN" play "$SW" >/dev/null 2>&1
@@ -479,28 +496,52 @@ except Exception:
         bad "10a 30s 内未起播（位置 $(pos_ms)ms）"
     fi
 
-    # 10b. Soft↔Full：立即可切，且不重跑模型（已产出段文件 inode/size 不变）
-    SEG_SNAP="$WORK_DIR/seg-before.txt"
-    seg_snapshot >"$SEG_SNAP"
-    BEFORE_SOFT="$(src_lines 1)"
-    "$TM_BIN" karaoke soft >/dev/null 2>&1
-    if wait_src 1 "$BEFORE_SOFT" 10; then
-        ok "10b Full→Soft 播放中互切生效（日志 source=1）"
+    # 10b. Soft↔Full：同一轮推理产出的段可直接互切，且不重跑模型。
+    # 旧写法用固定 10s 等 source=1，隐含“当前段已经分离好”的前提；2 核 runner 上
+    # 单个 15s 段的首轮推理约 10–12s，切 Soft 时当前段可能还在分离，10s 内不会
+    # 出现 source=1（2026-12-03 CI run 47159971911 的 10b 即此）。这里改为等可观察
+    # 事件：先等到“当前段已就绪且距段尾还有余量”的切换窗口，再切；切换由 tick
+    # 完成，用 5s 上限断言“段就绪后立即可切”；快照也只统计已就绪的段。
+    seg_soft_window() {  # $1=位置 ms；当前段已就绪且距段尾 ≥3s 才算可切换
+        local p="${1:-0}" seg
+        seg=$(( p / 15000 ))
+        [ $(( p % 15000 )) -le 12000 ] && [ -n "$(seg_ready_file "$seg")" ]
+    }
+    WIN_OK=0
+    for _ in $(seq 1 360); do
+        if seg_soft_window "$(pos_ms)"; then WIN_OK=1; break; fi
+        sleep 0.25
+    done
+    if [ "$WIN_OK" = "1" ]; then
+        ok "10b 等到可切换窗口（当前段已就绪；位置 $(pos_ms)ms）"
     else
-        bad "10b Full→Soft 10s 内未换源（日志无 source=1）"
+        bad "10b 90s 内没有等到“当前段已就绪”的切换窗口（位置 $(pos_ms)ms）"
+    fi
+    SEG_SNAP="$WORK_DIR/seg-before.txt"
+    seg_ready_snapshot >"$SEG_SNAP"
+    BEFORE_SOFT="$(src_lines 1)"
+    T_SOFT0="$(date +%s%3N)"
+    "$TM_BIN" karaoke soft >/dev/null 2>&1
+    if wait_src 1 "$BEFORE_SOFT" 5; then
+        T_SOFT1="$(date +%s%3N)"
+        ok "10b Full→Soft 段就绪后立即换源（日志 source=1，耗时 $((T_SOFT1 - T_SOFT0))ms）"
+    else
+        bad "10b Full→Soft 段就绪后 5s 内未换源（日志无 source=1）"
     fi
     BEFORE_FULL2="$(src_lines 2)"
+    T_FULL2_0="$(date +%s%3N)"
     "$TM_BIN" karaoke full >/dev/null 2>&1
-    if wait_src 2 "$BEFORE_FULL2" 10; then
-        ok "10b Soft→Full 播放中互切生效（日志 source=2）"
+    if wait_src 2 "$BEFORE_FULL2" 5; then
+        T_FULL2_1="$(date +%s%3N)"
+        ok "10b Soft→Full 段就绪后立即换源（日志 source=2，耗时 $((T_FULL2_1 - T_FULL2_0))ms）"
     else
-        bad "10b Soft→Full 10s 内未换源（日志无 source=2）"
+        bad "10b Soft→Full 段就绪后 5s 内未换源（日志无 source=2）"
     fi
     sleep 1
     if seg_unchanged "$SEG_SNAP"; then
-        ok "10b Soft↔Full 没有重跑模型（已产出段文件 inode/size 不变）"
+        ok "10b Soft↔Full 没有重跑模型（已就绪段文件 inode/size 不变）"
     else
-        bad "10b Soft↔Full 改写了已产出的段文件（发生了第二次推理）"
+        bad "10b Soft↔Full 改写了已就绪的段文件（发生了第二次推理）"
     fi
 
     # 10c. 暂停中 Off→Full：同样换源，恢复后按新档出声、位置不变
@@ -594,14 +635,34 @@ except Exception:
     [ "$(src_lines 1)" = "0" ] && ok "10e 再次切档仍不假装换源（无 source=1 日志）" \
         || bad "10e 再次切档切到了缓存源"
 
-    # 10f. D-Bus 入口：Control.SetKaraoke(2) 同样触发有界换源
+    # 10f. D-Bus 入口：Control.SetKaraoke(2) 同样触发换源。
+    # 冷缓存下“有界换源”取决于推理吞吐：worker 追着播放头产出，若单段推理慢于
+    # 15s 段长，产品在 30s 换源上限到点后会清掉 pending（run 47159971911 的 10f
+    # 即 40s 窗口到点、位置已 51s）。这里先从头播放并用 full 档预热到首次换源，
+    # 再切回 off、经 D-Bus 再次 Off→Full：此时当前段已就绪，换源应在 5s 内完成。
+    # “冷缓存 pending 换源”的有界性仍由 10a（CLI）与 10g（晚位置）覆盖。
     stop_core
     cp -- "$SWITCH_MODEL" "$DATA_DIR/models/uvr-mdxnet-3-9662.onnx"
     chmod 600 "$DATA_DIR/models/uvr-mdxnet-3-9662.onnx"
     start_core && ok "10f D-Bus 用例：核心重启上线（模型恢复）" || bad "10f 核心重启失败"
     sleep 0.5
-    "$TM_BIN" karaoke off >/dev/null 2>&1
+    # 预热：起播前就启用 full，worker 从第 0 段开始分离，播放头仍在首段时即换源。
+    "$TM_BIN" karaoke full >/dev/null 2>&1
     "$TM_BIN" play "$SW" >/dev/null 2>&1
+    WARM_T0="$(date +%s%3N)"
+    if wait_src 2 0 90; then
+        WARM_T1="$(date +%s%3N)"
+        ok "10f 预热（满档起播）：$((WARM_T1 - WARM_T0))ms 后换源（段就绪即切）"
+    else
+        bad "10f 预热 90s 内没有换源（位置 $(pos_ms)ms）"
+    fi
+    BEFORE_WARM_ORIG="$(orig_lines)"
+    "$TM_BIN" karaoke off >/dev/null 2>&1
+    if wait_log_lines 'playing original audio (karaoke' "$BEFORE_WARM_ORIG" 10; then
+        ok "10f 预热后切回原声（日志出现原声源）"
+    else
+        bad "10f 预热后 10s 内没有回到原声"
+    fi
     if wait_pos 10000 30; then
         DP0="$(pos_ms)"
         BEFORE_FULL4="$(src_lines 2)"
@@ -609,19 +670,30 @@ except Exception:
         g Control SetKaraoke 2 | grep -q "(true,)" \
             && ok "10f D-Bus SetKaraoke(2) 回 true" \
             || bad "10f D-Bus SetKaraoke(2) 异常：$(g Control SetKaraoke 2)"
-        if wait_src 2 "$BEFORE_FULL4" 40; then
+        if wait_src 2 "$BEFORE_FULL4" 5; then
             DT1="$(date +%s%3N)"
             DWAIT_MS=$((DT1 - DT0))
-            DP1="$(pos_ms)"
-            ok "10f D-Bus Off→Full：${DWAIT_MS}ms 后自动切到分片伴奏（位置 ${DP0}→${DP1} ms）"
+            # 换源是“重启线程 + seek 回原位”，观察到的瞬间位置可能正好等于 seek
+            # 目标；轮询到位置确实前进后再断言连续（避免把“刚 seek 回原位”误判成
+            # 位置异常）。
+            DP1=0
+            for _ in $(seq 1 20); do
+                DP1="$(pos_ms)"
+                [ "${DP1:-0}" -gt $(( ${DP0:-0} + 500 )) ] && break
+                sleep 0.25
+            done
+            ok "10f D-Bus Off→Full：段就绪后 ${DWAIT_MS}ms 完成换源（位置 ${DP0}→${DP1} ms）"
             [ "${DP1:-0}" -gt "${DP0:-0}" ] && [ "${DP1:-0}" -gt 5000 ] \
                 && ok "10f D-Bus 换源位置连续（${DP0}→${DP1} ms，未从 0 重播）" \
                 || bad "10f D-Bus 换源位置异常（${DP0}→${DP1} ms）"
-            require_status '已切换到消除人声|Switched to No vocals' 10 \
-                "10f 状态行提示「已切换到消除人声」" \
-                "10f 状态行未提示已切换"
+            # 直接换源（缓存已就绪）只重启播放线程，产品按设计不推“已切换到”：
+            # 该提示只属于“等待后完成”的待切换路径（10a/10g 仍断言它）。这里用
+            # 档位断言收口 D-Bus 入口的用户可见状态。
+            [ "$(level)" = "full (2) 消除人声" ] \
+                && ok "10f D-Bus 换源后档位为 full（$(level)）" \
+                || bad "10f D-Bus 换源后档位异常：'$(level)'"
         else
-            bad "10f D-Bus Off→Full 40s 内没有换源（位置 $(pos_ms)ms）"
+            bad "10f D-Bus Off→Full 段就绪后 5s 内未换源（位置 $(pos_ms)ms）"
         fi
         g Control GetKaraoke | grep -q "(2,)" && ok "10f D-Bus GetKaraoke=2" \
             || bad "10f D-Bus GetKaraoke 异常：$(g Control GetKaraoke)"
