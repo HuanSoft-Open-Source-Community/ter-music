@@ -55,7 +55,7 @@ Ter-Music 在终端中播放本地与远程音乐。FFmpeg 解码，ncursesw 绘
 
 ### Arch Linux
 
-AUR 配方已准备为 `cn.org.huansoft.ter-music`，但**不投递到 AUR**；它以不可变的发布 tag 锚定源码（`#tag=v$pkgver`，当前 `v26.4.1.0`），配方版本始终跟随 `pkgver`。每次发版都把 `PKGBUILD` 与 `.SRCINFO` 附到 GitHub Release；CI 的 `aur (makepkg)` 作业构建该 tag 树，配方版本、tag 或 `.SRCINFO` 任一不一致即失败。请从下方源码构建，或使用 [BUILD_GUIDE.md](../BUILD_GUIDE.md) 描述的本地打包产物。配方把 `onnxruntime-cpu` 列为卡拉 OK 的可选依赖；AUR 包由源码构建，因此卡拉 OK 用系统 ONNX Runtime，而不是二进制包里的静态副本。
+AUR 配方已准备为 `cn.org.huansoft.ter-music`，但**不投递到 AUR**；它以不可变的发布 tag 锚定源码（`#tag=v$pkgver`，当前 `v26.4.1.0`），配方版本始终跟随 `pkgver`。自下一个 Release 起，每次发版都会把 `PKGBUILD` 与 `.SRCINFO` 附到 GitHub Release；`v26.4.1.0` 早于该工作流，故未附。CI 的 `aur (makepkg)` 作业构建该 tag 树，配方版本、tag 或 `.SRCINFO` 任一不一致即失败。请从下方源码构建，或使用 [BUILD_GUIDE.md](../BUILD_GUIDE.md) 描述的本地打包产物。配方把 `onnxruntime-cpu` 列为卡拉 OK 的可选依赖；AUR 包由源码构建，因此卡拉 OK 用系统 ONNX Runtime，而不是二进制包里的静态副本。
 
 ### 从源码构建
 
