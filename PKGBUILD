@@ -31,9 +31,17 @@ makedepends=('cmake' 'make' 'gcc' 'git' 'pkgconf')
 _appid=cn.org.huansoft.ter-music
 _prefix=/opt/apps/$_appid/files
 
-# 不依赖 git tag：固定 commit，发布时人工更新 _commit。
-# 当前值 = origin/testing 最新提交（git rev-parse origin/testing，2026-11-27）。
-_commit=32737f0a49a77834564d69bce3847538ae6c2e60
+# 源码锚定发布 tag（不是 commit）：分支保护禁止强推，也不允许移动已推送的
+# tag，因此 v$pkgver 不可变，天然是可复现的构建锚点。发版只需把 pkgver 提升
+# 到已发布的 tag 版本并重新生成 .SRCINFO（makepkg --printsrcinfo > .SRCINFO）。
+#
+# 发布顺序（tag 必须先行）：
+#   1) 在 master 上打并推送 annotated tag v<新版本>；
+#   2) 再合入 pkgver=<新版本> 与重新生成的 .SRCINFO；
+#   3) 创建/发布 GitHub Release（release-aur.yml 会附带 PKGBUILD/.SRCINFO）。
+# 顺序反了的话，pkgver 升版 PR 的 makepkg 门禁会因远端查不到 #tag=v$pkgver
+# 而明确失败——这是有意的保护，不是 bug。
+# 不要为已发布版本改写配方指向别的树：tag 一动，AUR 构建与历史包就不可复现。
 # 内置消音模型（UVR-MDX-NET 3 / 9662）：构建时由 makepkg 下载并按 sha256sums
 # 校验；本地验收可把校验过的缓存文件预置到 makepkg 的 SRCDEST 复用
 # （makepkg 仍会再做一次 sha256 校验）。
@@ -42,7 +50,7 @@ _model_url=https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr
 # CMake 安装后的文件名（install(FILES ... RENAME uvr-mdxnet-3-9662.onnx)）。
 _model_installed=uvr-mdxnet-3-9662.onnx
 
-source=("ter-music::git+https://github.com/HuanSoft-Open-Source-Community/ter-music.git#commit=$_commit" "$_model::$_model_url")
+source=("ter-music::git+https://github.com/HuanSoft-Open-Source-Community/ter-music.git#tag=v$pkgver" "$_model::$_model_url")
 sha256sums=('SKIP' 'e02220e80d8253f4c2209f8924298b2b686bbdf2868b788ff5500fb9bd94aadc')
 
 prepare() {
