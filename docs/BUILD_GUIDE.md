@@ -193,7 +193,7 @@ chmod +x build/appimage/x86_64/ter-music-*.AppImage
 
 ## 5. Linyaps（宿主原生，UAB + layer）
 
-> 本次 26.4.1.0 发布缓发 UAB/layer；本节构建链原样保留，供上游修复释出后补发。
+> 本次 26.4.1.0 发布缓发 UAB/layer；本节构建链原样保留，待 deepin/linglong 发行源落实 linyaps-box 2.3.6（2026-11-27 发布，tag 2.3.6 = 31ddf04）后补发。
 
 ```bash
 ./scripts/build/build-linyaps.sh -v 26.4.1.0

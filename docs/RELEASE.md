@@ -32,7 +32,7 @@ Release → （决定投递时）AUR**。任何一步失败都停在上一步，
   `_version` 保持同一个开发默认值；打包时以 `-v` 为准，构建脚本会在临时副本里重写
   `debian/changelog` 与 `PKGBUILD` 的版本。
 - 本次发布**不构建 UAB**：`launch-auto-build.sh` 的默认类型仍含 `linyaps`，发布构建请显式传
-  `-t deb,rpm,appimage`；`build-linyaps.sh` 保留在仓库中供上游修复释出后使用。
+  `-t deb,rpm,appimage`；`build-linyaps.sh` 保留在仓库中，留待 deepin/linglong 发行源落实 linyaps-box 2.3.6 后使用。
 
 ## 二、默认产物
 
