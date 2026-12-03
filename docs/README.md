@@ -55,7 +55,7 @@ The player has two planes: a **core** that owns the audio device, transport and 
 
 ### Arch Linux
 
-The AUR recipe is prepared as `cn.org.huansoft.ter-music` but is **not submitted yet**; it pins an explicit source commit (`_commit`, temporarily `32737f0`, the current `testing` tip, bumped to the release commit before submission). Build from source below, or use the locally built packages described in [BUILD_GUIDE.md](BUILD_GUIDE.md). The recipe lists `onnxruntime-cpu` as an optional dependency for karaoke; it builds from source, so karaoke uses the system ONNX Runtime instead of the static copy in the binary packages.
+The AUR recipe is prepared as `cn.org.huansoft.ter-music` but is **not submitted to the AUR**; it pins the immutable release tag (`#tag=v$pkgver`, currently `v26.4.1.0`), so the recipe version always tracks `pkgver`. Every release attaches `PKGBUILD` and `.SRCINFO` to the GitHub Release, and CI's `aur (makepkg)` job builds the tagged tree and fails if the recipe version, the tag or `.SRCINFO` disagree. Build from source below, or use the locally built packages described in [BUILD_GUIDE.md](BUILD_GUIDE.md). The recipe lists `onnxruntime-cpu` as an optional dependency for karaoke; it builds from source, so karaoke uses the system ONNX Runtime instead of the static copy in the binary packages.
 
 ### Build from source
 
@@ -111,7 +111,15 @@ make -j"$(nproc)"
 sudo make install   # optional
 ```
 
-The binary is `build/ter-music` (or `./ter-music` from the build directory). Locally built packages: one DEB (Debian 10–13 / Ubuntu 20.04–26.04), four RPMs (EL7–10), one AppImage (glibc 2.28) and one AUR package; UAB/layer are not published with this release (upstream linyaps-box 2.3.6, released 2026-11-27, already contains the PR #295 fix, but the deepin/linglong distribution source has not picked it up yet, so they remain deferred); DEB/RPM source and debug packages are produced by default (disable them with `--without-source` / `--without-debuginfo`). See [BUILD_GUIDE.md](BUILD_GUIDE.md). The RPM source package (produced by default, disable with `--without-source`) is a single EL-neutral `build/rpm/source/*.src.rpm` (rebuildable on EL7–10); it does not embed the ONNX model — each rebuild downloads, verifies and injects it at build time, whereas the binary RPMs still bundle the verified model. Verified end to end in EL7/8/9/10 containers (VERSION=26.4.1.0): a single neutral src.rpm with no `.elN` in its name and no `.onnx` inside (`rpm2cpio | cpio -t`), rebuilt without `--define _version` in all four containers (all exit 0, Release `1.el7`/`1.el8`/`1.el9`/`1.el10`), with a rebuilt model of 29,704,436 bytes / SHA-256 `e02220e8…94aadc`. Koji/Copr-style builders may reject the neutral src.rpm because they compare the SRPM Release with the rebuilt NVR — an external-system limitation not tested in this round.
+The binary is `build/ter-music` (or `./ter-music` from the build directory). A release has 18 build artifacts: one DEB (Debian 10–13 / Ubuntu 20.04–26.04), one dbgsym, three Debian source files, four RPMs (EL7–10), one EL-neutral src.rpm, four debuginfo and three debugsource RPMs, and one AppImage (glibc 2.28). DEB/RPM source and debug packages are produced by default; disable them with `--without-source` / `--without-debuginfo`. The AUR recipe builds from source. See [BUILD_GUIDE.md](BUILD_GUIDE.md).
+
+After the GitHub Release is published, two workflows append to it: `release-aur` attaches `PKGBUILD` and `.SRCINFO` (the recipe pinned to the same tag), and `cd-freedesktop` builds a dynamically linked Ubuntu binary and attaches `ter-music-v26.4.1.0-freedesktop-x86_64.tar.gz` asynchronously — a failed CD build adds no asset. With both workflows green a release carries 21 assets. For v26.4.1.0, released before `release-aur` existed, the release carries 19 assets (18 build artifacts + one CD-generated freedesktop tarball); `release-aur` attaches `PKGBUILD`/`.SRCINFO` from the next release on.
+
+UAB/layer are not published with 26.4.1.0: upstream linyaps-box 2.3.6 (released 2026-11-27) already contains the PR #295 fix, but the deepin/linglong distribution source has not picked it up, so they remain deferred.
+
+The RPM source package (produced by default, disable with `--without-source`) is a single EL-neutral `build/rpm/source/*.src.rpm` (rebuildable on EL7–10); it does not embed the ONNX model — each rebuild downloads, verifies and injects it at build time, whereas the binary RPMs still bundle the verified model. Verified end to end in EL7/8/9/10 containers (VERSION=26.4.1.0): a single neutral src.rpm with no `.elN` in its name and no `.onnx` inside (`rpm2cpio | cpio -t`), rebuilt without `--define _version` in all four containers (all exit 0, Release `1.el7`/`1.el8`/`1.el9`/`1.el10`), with a rebuilt model of 29,704,436 bytes / SHA-256 `e02220e8…94aadc`. Koji/Copr-style builders may reject the neutral src.rpm because they compare the SRPM Release with the rebuilt NVR — an external-system limitation not tested in this round.
+
+Debian source packages built outside these scripts (for example on OBS) get the model from the repository-root `_service` (`obs-service-download_url` + `obs-service-verify_file`, `serveronly`); `debian/rules` looks for `TER_MUSIC_BUNDLED_MODEL`, then `.tm-bundled-model/`, then the source-package root. Keep the download there: Debian Policy §4.9 forbids network access from build targets.
 
 When `-DCMAKE_INSTALL_PREFIX` is not given, the default prefix is the Linyaps layout `/opt/apps/cn.org.huansoft.ter-music/files`, so `sudo make install` installs the application under `/opt` (an explicit prefix, such as `/usr`, is respected). The release packages all use that layout; the deb, rpm, AUR and AppImage packages add only symbolic links under `/usr` (Linyaps installs inside its container). See [BUILD_GUIDE.md](BUILD_GUIDE.md).
 
@@ -231,11 +239,11 @@ Shortcuts `1`-`5` select Sequential, Single Repeat, List Repeat, Shuffle Repeat 
 
 Speed: 0.75x, 1.0x, 1.25x, 1.5x, 2x and 3x, pitch preserved (FFmpeg atempo). Equalizer: 10 bands from 31 Hz to 16 kHz, presets in Settings → Equalizer.
 
-Karaoke is model-based: Off, Faint vocals or No vocals, with the bundled model running in a background thread. There is no feature switch and no model picker; see [Karaoke](#karaoke) for the bundled model, the session segment cache and the limits.
+Karaoke is model-based: Off, Faint vocals or No vocals, with the bundled model running in a background thread; see [Karaoke](#karaoke) for the session segment cache and the limits.
 
 ## Karaoke
 
-Karaoke vocal removal uses the ONNX model that every package installs. There is no feature switch, no "enable karaoke" step and no model picker: the `[Karaoke]` button is always in the control pane, and Settings → Playback offers the three levels (Off, Faint vocals, No vocals). The old built-in centre-cancellation DSP has been removed — the ONNX model is the only vocal-removal path.
+Karaoke vocal removal uses the ONNX model that every package installs: the `[Karaoke]` button is always in the control pane, and Settings → Playback offers the three levels (Off, Faint vocals, No vocals). The old built-in centre-cancellation DSP has been removed — the ONNX model is the only vocal-removal path.
 
 ### The bundled model
 
@@ -460,7 +468,7 @@ cd ../..
 ./scripts/test/run-unit-tests.sh
 ```
 
-CI runs deterministic gates on every change, including the following; the full real-model karaoke suite runs in a separate advisory job that does not block merges, so the release machine and the nightly run are the final quality gate (see [BUILD_GUIDE.md](BUILD_GUIDE.md) §9.5):
+CI runs on every push and pull request. `e2e` (PTY end-to-end), `karaoke (real model)` and `aur (makepkg)` are required jobs: if any of them fails, `required-checks` fails and the merge is blocked. The table lists the gates (see [BUILD_GUIDE.md](BUILD_GUIDE.md) §9.5):
 
 | Gate | Rule |
 | --- | --- |
@@ -470,6 +478,9 @@ CI runs deterministic gates on every change, including the following; the full r
 | `scripts/test/check-package-identity.sh` | App id and version agree across packages |
 | `scripts/test/check-c-strings.sh` | No hard-coded Chinese literals in C code; strings go through i18n keys |
 | `scripts/test/package-layout-check.sh` (`TM_LAYOUT_STATIC_ONLY=1`) | `/opt/apps` prefix, `/usr` links, model constants and wiring, without building packages |
+| `e2e` job | PTY end-to-end suite: lifecycle, config migration, D-Bus/RPC, offline reconnect, remote frontend, large library and appearance |
+| `karaoke (real model)` job | Karaoke end-to-end with the real 29.7 MB model: segment boundaries, model loading and output |
+| `aur (makepkg)` job | `makepkg` on the published tag tree; `.SRCINFO` matches `PKGBUILD`; model checksum verified |
 | no-D-Bus build | The optional D-Bus build compiles, links and starts |
 
 ## Troubleshooting

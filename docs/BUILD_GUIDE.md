@@ -1,6 +1,6 @@
 # Ter-Music 构建与打包
 
-本文只描述当前仓库的打包系统。所有打包脚本的版本号都由 `-v/--version` 指定，不读取 git tag，也不自动探测 `types.h`；三段版本会自动补 `.0` 为四段。
+本文只描述当前仓库的打包系统。Docker 类打包脚本的版本号都由 `-v/--version` 指定，不读取 git tag，也不自动探测 `types.h`；三段版本会自动补 `.0` 为四段。AUR 的 `makepkg` 是例外：配方从发布 tag 取源码（`#tag=v$pkgver`），因此打 tag 必须先于升 `pkgver`（见 §6）。
 
 ## 0. 一键构建
 
@@ -19,7 +19,8 @@
 
 > 26.4.1.0 发布**不包含** Linyaps UAB/layer（上游 linyaps-box 2.3.6 已于 2026-11-27 发布且含
 > PR #295 修复，但 deepin/linglong 发行源尚未落实，见 [RELEASE.md](RELEASE.md) 第六节）；
-> 发布构建请显式传 `-t deb,rpm,appimage`。
+> 发布构建请显式传 `-t deb,rpm,appimage`。本脚本不构建 AUR；AUR 由 `makepkg` 验收（见 §6），
+> Release 发布后由 `cd-freedesktop` 与 `release-aur` 追加资产（见 §9.5）。
 
 常用选项：
 
@@ -43,7 +44,7 @@ DEB/RPM 源码包与调试包默认产出；不需要时传入 `--without-source
 
 - `-v` 必填；接受 `26.4.1.0` 或 `26.4.1`（自动补成 `26.4.1.0`），也接受 `v26.4.1.0` 并去掉前缀。
 - 二进制内的 `APP_VERSION` 由 CMake 的 `-DTER_MUSIC_VERSION=<V>` 注入，因此 `ter-music version` 与包版本一致。
-- 构建使用工作树（包含未提交修改），不依赖 `git archive` 或 tag。
+- Docker 类构建使用工作树（包含未提交修改），不依赖 `git archive` 或 tag；AUR 的 `makepkg` 构建配方锚定的 tag 树（见 §6）。
 - 所有脚本只支持 `amd64`/`x86_64`。
 
 ### 安装布局（/opt/apps）
@@ -68,10 +69,11 @@ DEB/RPM 源码包与调试包默认产出；不需要时传入 `--without-source
 - 缓存：`.tmp/models/UVR_MDXNET_3_9662.onnx`（`TER_MUSIC_MODEL_CACHE_DIR` / `TER_MUSIC_MODEL_URL` 可覆盖，供离线镜像或测试）；命中且大小 `29704436` B、SHA-256 `e02220e8…aadc` 才复用。
 - 下载：`aria2c` 优先（构建镜像内已装），失败或缺失回退 `curl`/`wget`；写 `${cache}.part.$$`，校验通过后原子改名；坏缓存先丢弃，下载内容错误（大小或 SHA-256 不符）拒绝且不留 `.part`；网络失败给出可读错误并返回非 0；`flock` 串行化并发构建。
 - 注入：`cmake -DTER_MUSIC_BUNDLED_MODEL=<onnx>`；CMake 再次校验存在性、大小与整文件 SHA-256，不符直接 `FATAL_ERROR`，通过后安装为 `<prefix>/share/ter-music/models/uvr-mdxnet-3-9662.onnx`（重命名为小写），并安装 `resources/models/NOTICE.md`。
-- `scripts/build/build-{deb,rpm,appimage,linyaps}.sh` 四条链均先 `tm_ensure_model`；`debian/rules`（env 优先，源码树 `.tm-bundled-model/` 回退，缺模型 `$(error)`）、rpm spec（在 `%prep` 调 `tm_stage_bundled_model` 构建期注入，见 §3）、AUR 的 `PKGBUILD`（`source` + `sha256sums`）、`build-appimage.sh`、`linglong/linglong.yaml.in` 各自传参。
+- `scripts/build/build-{deb,rpm,appimage,linyaps}.sh` 四条链均先 `tm_ensure_model`；`debian/rules`（env 优先 → 源码树 `.tm-bundled-model/` → 源包根/上级目录同名文件，仅 `clean` 免检，缺模型 `$(error)`）、rpm spec（在 `%prep` 调 `tm_stage_bundled_model` 构建期注入，见 §3）、AUR 的 `PKGBUILD`（`source` + `sha256sums`）、`build-appimage.sh`、`linglong/linglong.yaml.in` 各自传参。
 - 未注入时 CMake 只 WARNING、不装占位模型：源码构建的 `make install` 产物不含模型，运行期提示“内置模型缺失”并播原声。
 - `*.onnx` 与 `/.tmp/models/` 均在 `.gitignore`；`aria2` 只在构建镜像里，不新增运行时依赖。
 - DEB 源码包会包含 staging 里的 `.tm-bundled-model/`（体积约 +28 MB），无外部缓存也能重建；RPM 的 EL 中立 src.rpm 不含 `.onnx`，模型改在 `%prep` 构建期下载 + 校验后注入（见 §3）。
+- OBS 只走 `debian/` 打包、不跑本仓库构建脚本时，由仓库根的 `_service` 在提交源包阶段预取模型（`mode="serveronly"`，只在 OBS 服务端执行；需安装 `obs-service-download_url`、`obs-service-verify_file`）：`download_url` 按官方 URL 下载 `UVR_MDXNET_3_9662.onnx` 到源包根，`verify_file` 用 SHA-256 校验（与 `CMakeLists.txt` / `common.sh` 的 pin 一致）；随后 `debian/rules` 命中“源包根同名文件”路径。不要改成 `debian/rules` 构建期下载：Debian Policy §4.9 禁止 required targets 联网，sbuild 自 trixie 起也默认断网。
 
 ### ONNX Runtime 静态库（官方包内置消音）
 
@@ -108,7 +110,7 @@ DEB/RPM 源码包与调试包默认产出；不需要时传入 `--without-source
 - 源码：`build/deb/source/`（仅 `--with-source`）
 - 调试：`build/deb/amd64/*-dbgsym_*.deb`（仅 `--with-debuginfo`）
 
-安装布局：实体在 `/opt/apps/cn.org.huansoft.ter-music/files`，`/usr` 仅 `debian/links` 的 6 条相对链接；模型由 `debian/rules` 经 `TER_MUSIC_BUNDLED_MODEL`（源码树 `.tm-bundled-model/` 回退）注入并装入 `share/ter-music/models/`，缺模型直接 `$(error)` 拒绝出坏包。`build-deb.sh` 在 `dpkg-buildpackage` 后额外用 `dpkg-deb -c` 与解包断言校验 opt 实体、`/usr` 全链接、模型大小/SHA-256、NOTICE/lang/help/layouts。
+安装布局：实体在 `/opt/apps/cn.org.huansoft.ter-music/files`，`/usr` 仅 `debian/links` 的 6 条相对链接；模型由 `debian/rules` 经 `TER_MUSIC_BUNDLED_MODEL`（env 优先 → 源码树 `.tm-bundled-model/` → 源包根/上级目录同名文件，仅 `clean` 免检）注入并装入 `share/ter-music/models/`，缺模型直接 `$(error)` 拒绝出坏包。`build-deb.sh` 在 `dpkg-buildpackage` 后额外用 `dpkg-deb -c` 与解包断言校验 opt 实体、`/usr` 全链接、模型大小/SHA-256、NOTICE/lang/help/layouts。
 
 ### 跨发行版兼容
 
@@ -232,22 +234,22 @@ ll-cli run cn.org.huansoft.ter-music -- ter-music version
 
 > layer 格式在上游文档中标注为已弃用，但按本项目要求仍作为正式产物保留。
 
-## 6. AUR（Arch 容器验收，不投递）
+## 6. AUR（Arch 容器验收，tag 锚定，不投递）
 
-在 Arch 环境（容器或宿主）中按仓库 `PKGBUILD` 配方直接构建验收（无专用一键脚本）：
+配方在 Arch 环境（容器或宿主）中以普通用户 `makepkg` 构建验收；`launch-auto-build.sh` 没有 AUR 目标：
 
 ```bash
 makepkg
 ```
 
-- 在 Arch 环境中以普通用户执行 `makepkg`，再用 root 执行 `pacman -U` 安装验收。
-- `PKGBUILD` 的 `source` 含模型官方 URL 与 `sha256sums`（正式 `makepkg` 会下载并校验），`build()` 传 `-DTER_MUSIC_BUNDLED_MODEL="$srcdir/$_model"`；`package()` 装 opt 实体 + 6 条相对链接。
-- 本地验收可把校验过的缓存文件预置到 `makepkg` 的 `SRCDEST` 复用（`makepkg` 仍按 `sha256sums` 再校验一次）；源码来自固定 commit，不依赖 git tag。
-- `PKGBUILD` 的源码是固定 commit（`_commit=...`），不是 tag。
-- 构建后会检查仓库里的 `.SRCINFO` 是否与 `makepkg --printsrcinfo` 一致；不一致即失败。
-- 本轮**不投递 AUR、不创建 git tag**。
+- `PKGBUILD` 的 `source` 是 `ter-music::git+<repo>#tag=v$pkgver`：源码固定为发布 tag（不可移动），配方永远构建该 tag 的代码，而不是工作树或任意 commit。升 `pkgver` 前 tag 必须已存在；发布顺序是「先打并推 tag → 再合入 `pkgver` 升版与 `.SRCINFO` → 最后创建并发布 Release」。
+- `source` 另有模型官方 URL 与 `sha256sums`（`makepkg` 会下载并校验）；`build()` 传 `-DTER_MUSIC_BUNDLED_MODEL="$srcdir/$_model"`，`package()` 装 opt 实体 + 6 条相对链接。
+- 本地验收可把校验过的缓存文件预置到 `makepkg` 的 `SRCDEST` 复用（`makepkg` 仍按 `sha256sums` 再校验一次）。
+- 构建后检查仓库 `.SRCINFO` 与 `makepkg --printsrcinfo` 是否逐字节一致，不一致即失败；`scripts/test/check-package-identity.sh` 同时断言配方无 `_commit`、`.SRCINFO` 的 tag 与 `pkgver` 一致。
+- CI 的 `aur (makepkg)` 作业在 `archlinux:latest` 中先确认远端 tag 存在，再构建 tag 树并断言版本、`.SRCINFO` 与模型校验值；它在 PR 上也运行，但构建的是已发布 tag，不验证未发布代码。
+- 本轮**不投递 AUR**；每次发布由 `release-aur` 把 `PKGBUILD` 与 `.SRCINFO` 附到同一 GitHub Release（见 §9.5）。
 
-产物：`build/aur/x86_64/cn.org.huansoft.ter-music-<V>-1-x86_64.pkg.tar.zst`。
+产物：`makepkg` 在配方目录生成的 `cn.org.huansoft.ter-music-<V>-1-x86_64.pkg.tar.zst`。
 
 ## 7. Docker 镜像与镜像源
 
@@ -256,7 +258,7 @@ makepkg
 | `debian:10` | DEB + AppImage | 阿里 `debian-archive`（归档） |
 | `centos:7` | RPM EL7 | 阿里 `centos-vault/7.9.2009` + 阿里 EPEL 7 + 阿里 SCLo（归档） |
 | `rockylinux:8/9/10` | RPM EL8/9/10 | USTC `rocky` |
-| `archlinux:latest` | AUR 验收（CI/宿主直接拉取官方镜像，无专用 Dockerfile；配方见 `PKGBUILD`） | Docker Hub 官方 |
+| `archlinux:latest` | AUR 验收（CI 的 `aur (makepkg)` 作业与宿主直接拉取官方镜像，无专用 Dockerfile；配方见 `PKGBUILD`） | Docker Hub 官方 |
 | `ubuntu:26.04` | 仅验收 | USTC `ubuntu` |
 
 宿主缓存统一放在 `.cache/`，多个镜像并行构建时同一份资源只下载一次（`flock` 串行下载，校验通过后原子替换）：
@@ -355,16 +357,19 @@ TM_LAYOUT_STATIC_ONLY=1 ./scripts/test/package-layout-check.sh   # 无构建工�
 
 `.github/workflows/ci.yml` 是发布门禁的唯一来源。作业分工：
 
-| 作业 | 覆盖内容 |
-| --- | --- |
-| `build (ubuntu/fedora/arch)` | 三发行版编译 + `--help`/CLI 冒烟；Ubuntu 额外跑 daemon/D-Bus 与 PTY 启动冒烟 |
-| `strict-warnings` | Ubuntu 上 `-Wall -Wextra -Werror` 全量编译 |
-| `build (no D-Bus)` | 屏蔽 `dbus-1.pc` 后从零 configure/build，保证 `!HAVE_DBUS` 分支可编译 |
-| `shellcheck` | `scripts/build/*.sh`、`scripts/docker/*.sh`、`scripts/test/*.sh`（`-S warning`；SC1111 是全角引号排版误报） |
-| `gates` | 纯度/配置归属/包身份/i18n/C 字符串字面量门禁、`TM_UNIT_STRICT=1` 单测、打包布局静态断言 |
-| `e2e` | 既有端到端 + 外观/选择器/键位 + 卡拉OK 控制面（CLI/D-Bus/config，确定性） |
-| `karaoke`（advisory） | 真实模型的全量 karaoke e2e（换源/分段/模型），push 与手动触发运行，**不进 required** |
-| `required-checks` | 汇总以上 required 作业结果（分支保护只认它；karaoke 不在其中） |
+| 作业 | 覆盖内容 | 门禁 |
+| --- | --- | --- |
+| `build (ubuntu/fedora/arch)` | 三发行版编译 + `--help`/CLI 冒烟；Ubuntu 额外跑 daemon/D-Bus 与 PTY 启动冒烟 | required |
+| `strict-warnings` | Ubuntu 上 `-Wall -Wextra -Werror` 全量编译 | required |
+| `build (no D-Bus)` | 屏蔽 `dbus-1.pc` 后从零 configure/build，保证 `!HAVE_DBUS` 分支可编译 | required |
+| `shellcheck` | `scripts/build/*.sh`、`scripts/docker/*.sh`、`scripts/test/*.sh`（`-S warning`；SC1111 是全角引号排版误报） | required |
+| `gates` | 纯度/配置归属/包身份/i18n/C 字符串字面量门禁、`TM_UNIT_STRICT=1` 单测、打包布局静态断言 | required |
+| `e2e` | PTY 端到端：生命周期、配置迁移、D-Bus/RPC、断线重连、远程前端、大曲库、外观/选择器/键位 | required |
+| `karaoke (real model)` | 真实模型全量 karaoke e2e（换源/分段/模型） | required |
+| `aur (makepkg)` | 在已发布 tag 树上 `makepkg`，断言版本、`.SRCINFO` 与模型校验值 | required |
+| `required-checks` | 汇总以上全部必需作业；分支保护只认它 | 汇总 |
+
+`e2e` 曾因托管 runner 的非交互 shell 没有 `TERM` 而红：ncurses `initscr()` 初始化失败，核心未启动，`--attach-only`/`show --json` 断言随之失败。根因修复在 `scripts/test/lifecycle-driver.py` 与 `scripts/test/offline-reconnect-e2e.sh`（缺 `TERM` 时补 `xterm-256color`），不是放宽门禁。
 
 ### 无 D-Bus 构建
 
@@ -410,16 +415,15 @@ cmake --build build-no-dbus -j2
 - `audit-build-artifacts.sh`：审计 build/ 下**已构建的** DEB/RPM/AppImage/Linyaps/AUR 产物。CI 不构建软件包，五个目标只会全部 `[SKIP]`，接入不会产生门禁信号；它在发布机重建成产物后执行。
 - `alsa-backend-e2e.sh`：托管 runner 没有 `/dev/snd`，脚本按设计整体 `SKIP` 并退出 0。CI 保留该步骤以验证“无设备 → 可读 SKIP、不伪装通过”的契约；真实 ALSA 断言（暂停不写设备、位置不推进等）需在带声卡的发布机上跑。
 - `pipewire-*`/`perf-check --report` 等包含环境依赖或只记录实测值的步骤保持原策略：缺依赖时明确 SKIP，共享 runner 的抖动值不作阈值判定。
-### CI 门禁分层（必红测试不进硬门禁）
 
-- **required（合并阻断）**：`karaoke-e2e.sh --control-plane-only`（CLI/D-Bus/config/播放不崩）、
-  外观、选择器、键位、包门禁、单测等确定性断言。
-- **advisory（不阻断合并）**：独立 `karaoke` 作业跑 `karaoke-e2e.sh` 全量、
-  `karaoke-segments-e2e.sh`、`karaoke-model-e2e.sh`。这些用例依赖“真实模型分段速度
-  明显快于实时”，在共享/高负载 runner 上的时延断言会抖动；作业仍会在 push 与手动
-  触发时运行并保留日志，但**不进 required-checks**。
-- **Nightly / 发布机**：真实模型换源/分段、ALSA 真机、真机矩阵的门禁在这里收口；
-  若 advisory 作业红，先看该步骤日志判断是“环境慢于实时”还是产品回归。
+### 发布类工作流
+
+Release 创建并发布后，两个工作流在 `release: published` 上追加资产，也都支持 `workflow_dispatch`（`tag` 输入可空，空时回退到最新 Release 的 tag）：
+
+- `cd-freedesktop`（`ubuntu-latest`，动态链接）：checkout 该 tag，以 `-DSTATIC_LINKING=OFF -DTER_MUSIC_ONNXRUNTIME_STATIC=OFF` 构建，断言两项 CMakeCache 为 OFF、`ldd` 的六个 FFmpeg 库为动态、`ter-music version` 含该 tag；产出 `dist/ter-music-<tag>-freedesktop-x86_64.tar.gz`（内含 `ter-music`、`LICENSE`、`README.md`）并 `gh release upload --clobber`。构建失败则工作流红、不产生资产。
+- `release-aur`（`archlinux:latest`，默认分支）：断言 `pkgver` 等于 tag 去 `v`、`source` 为 `#tag=v$pkgver` 且无 `#commit=`、远端 tag 存在；重新生成 `.SRCINFO` 并与仓库版本 diff，再把 `PKGBUILD` 与 `.SRCINFO` 上传到同一 Release。默认分支的配方版本与 tag 不一致时直接失败，不会上传错版本。
+
+两者都只在 Release 发布后运行，因此发布顺序是「构建 → 验收 → 打 tag → 合入升版 → 创建并发布 Release → 确认 18 个构建资产 + 2 个配方资产 + 1 个 freedesktop 资产（异步）」。v26.4.1.0 实际为 19 个（18 个构建产物 + 1 个 CD 生成的 freedesktop 包），`release-aur` 自下一个 Release 起生效。
 
 ## 10. 故障排除
 

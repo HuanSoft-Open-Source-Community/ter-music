@@ -55,7 +55,7 @@ Ter-Music 在终端中播放本地与远程音乐。FFmpeg 解码，ncursesw 绘
 
 ### Arch Linux
 
-AUR 配方已准备为 `cn.org.huansoft.ter-music`，但**尚未投递**；它固定一个显式源码提交（`_commit`，当前临时钉在 `32737f0`，即 `testing` 最新提交，投递前会改成最终发布提交）。请从下方源码构建，或使用 [BUILD_GUIDE.md](../BUILD_GUIDE.md) 描述的本地打包产物。配方把 `onnxruntime-cpu` 列为卡拉 OK 的可选依赖；AUR 包由源码构建，因此卡拉 OK 用系统 ONNX Runtime，而不是二进制包里的静态副本。
+AUR 配方已准备为 `cn.org.huansoft.ter-music`，但**不投递到 AUR**；它以不可变的发布 tag 锚定源码（`#tag=v$pkgver`，当前 `v26.4.1.0`），配方版本始终跟随 `pkgver`。每次发版都把 `PKGBUILD` 与 `.SRCINFO` 附到 GitHub Release；CI 的 `aur (makepkg)` 作业构建该 tag 树，配方版本、tag 或 `.SRCINFO` 任一不一致即失败。请从下方源码构建，或使用 [BUILD_GUIDE.md](../BUILD_GUIDE.md) 描述的本地打包产物。配方把 `onnxruntime-cpu` 列为卡拉 OK 的可选依赖；AUR 包由源码构建，因此卡拉 OK 用系统 ONNX Runtime，而不是二进制包里的静态副本。
 
 ### 从源码构建
 
@@ -111,7 +111,15 @@ make -j"$(nproc)"
 sudo make install   # 可选
 ```
 
-可执行文件为 `build/ter-music`（在构建目录内为 `./ter-music`）。本地产物：1 个 DEB（Debian 10–13 / Ubuntu 20.04–26.04）、4 个 RPM（EL7–10）、1 个 AppImage（glibc 2.28）与 1 个 AUR 包；UAB/layer 本次不发布（上游 linyaps-box 2.3.6 已于 2026-11-27 发布并含 PR #295 修复，但 deepin/linglong 发行源尚未落实，故仍缓发）；DEB/RPM 的源码包与调试包默认产出（用 `--without-source` / `--without-debuginfo` 关闭）。见 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。RPM 源码包（默认产出，用 `--without-source` 关闭）为单份 EL 中立 `build/rpm/source/*.src.rpm`（可在 EL7–10 上分别重建），不含 ONNX 模型——每次重建在构建期下载、校验并注入；二进制 RPM 仍内置已校验的模型。已在 EL7/8/9/10 容器端到端实证（VERSION=26.4.1.0）：中立 src.rpm 仅一份、文件名无 `.elN`，`rpm2cpio | cpio -t` 确认其内无 `.onnx`；全程不传 `--define _version` 直接在四容器 `rpmbuild --rebuild` 均 exit 0，主包 Release 实测为 `1.el7`/`1.el8`/`1.el9`/`1.el10`，重建模型 29,704,436 字节 / SHA-256 `e02220e8…94aadc`。Koji/Copr 类构建系统会比对 SRPM Release 与重建 NVR，可能拒绝中立 src.rpm（外部系统限制，本轮未实测）。
+可执行文件为 `build/ter-music`（在构建目录内为 `./ter-music`）。一次发布有 18 个构建产物：1 个 DEB（Debian 10–13 / Ubuntu 20.04–26.04）、1 个 dbgsym、3 个 Debian 源码文件、4 个 RPM（EL7–10）、1 个 EL 中立 src.rpm、4 个 debuginfo 与 3 个 debugsource RPM、1 个 AppImage（glibc 2.28）。DEB/RPM 的源码包与调试包默认产出（用 `--without-source` / `--without-debuginfo` 关闭）；AUR 包由源码构建。见 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。
+
+GitHub Release 发布后，两个工作流向其追加资产：`release-aur` 附加 `PKGBUILD` 与 `.SRCINFO`（配方锚定同一 tag）；`cd-freedesktop` 构建动态链接的 Ubuntu 二进制，并异步附加 `ter-music-v26.4.1.0-freedesktop-x86_64.tar.gz`——CD 构建失败则不出现该资产。两个工作流都绿时，一次发布共 21 个资产。v26.4.1.0 发布于 `release-aur` 上线之前，该版本为 19 个资产（18 个构建产物 + 1 个 CD 生成的 freedesktop 包）；`release-aur` 自下一个 Release 起才会附上 `PKGBUILD`/`.SRCINFO`。
+
+UAB/layer 本次不发布：上游 linyaps-box 2.3.6（2026-11-27 发布）已包含 PR #295 修复，但 deepin/linglong 发行源尚未落实，故继续缓发。
+
+RPM 源码包（默认产出，用 `--without-source` 关闭）为单份 EL 中立 `build/rpm/source/*.src.rpm`（可在 EL7–10 上分别重建），不含 ONNX 模型——每次重建在构建期下载、校验并注入；二进制 RPM 仍内置已校验的模型。已在 EL7/8/9/10 容器端到端实证（VERSION=26.4.1.0）：中立 src.rpm 仅一份、文件名无 `.elN`，`rpm2cpio | cpio -t` 确认其内无 `.onnx`；全程不传 `--define _version` 直接在四容器 `rpmbuild --rebuild` 均 exit 0，主包 Release 实测为 `1.el7`/`1.el8`/`1.el9`/`1.el10`，重建模型 29,704,436 字节 / SHA-256 `e02220e8…94aadc`。Koji/Copr 类构建系统会比对 SRPM Release 与重建 NVR，可能拒绝中立 src.rpm（外部系统限制，本轮未实测）。
+
+不经这些脚本、直接在 Debian 源码包侧（例如 OBS）构建时，模型由仓库根的 `_service` 预取（`obs-service-download_url` + `obs-service-verify_file`，`serveronly`）；`debian/rules` 依次查找 `TER_MUSIC_BUNDLED_MODEL`、`.tm-bundled-model/`、源码包根。不要把这个下载搬进 `debian/rules`：Debian Policy §4.9 禁止构建目标联网。
 
 未显式传入 `-DCMAKE_INSTALL_PREFIX` 时，默认前缀是 Linyaps 布局 `/opt/apps/cn.org.huansoft.ter-music/files`，因此 `sudo make install` 会把程序装到 `/opt` 下（显式传入的前缀，例如 `/usr`，会被尊重）。发布包全部采用该布局；deb、rpm、AUR 与 AppImage 包只在 `/usr` 下添加符号链接（Linyaps 装在容器内）。见 [BUILD_GUIDE.md](../BUILD_GUIDE.md)。
 
@@ -231,11 +239,11 @@ ll-cli run cn.org.huansoft.ter-music -- ter-music daemon foreground
 
 倍速：0.75x、1.0x、1.25x、1.5x、2x、3x，保持音高（FFmpeg atempo）。均衡器：31 Hz–16 kHz 共 10 段，预设见“设置 → 均衡器”。
 
-卡拉 OK 基于内置模型：分不启用 / 人声较弱 / 消除人声三档，模型在后台线程里运行。没有功能开关，也没有模型选择；见[卡拉 OK](#卡拉-ok)了解内置模型、会话分段缓存与限制。
+卡拉 OK 基于内置模型：分不启用 / 人声较弱 / 消除人声三档，模型在后台线程里运行；会话分段缓存与限制见[卡拉 OK](#卡拉-ok)。
 
 ## 卡拉 OK
 
-卡拉 OK（消人声）使用每个安装包都会装入的 ONNX 模型。没有功能开关，没有“启用卡拉 OK”步骤，也没有模型选择：控制窗格始终有 `[卡拉OK]` 按钮，设置 → 播放设置 只有三档（不启用、人声较弱、消除人声）。旧的逐频点中置抵消 DSP 已彻底删除——ONNX 模型是唯一的消人声路径。
+卡拉 OK（消人声）使用每个安装包都会装入的 ONNX 模型：控制窗格始终有 `[卡拉OK]` 按钮，设置 → 播放设置 只有三档（不启用、人声较弱、消除人声）。旧的逐频点中置抵消 DSP 已彻底删除——ONNX 模型是唯一的消人声路径。
 
 ### 随包内置的模型
 
@@ -460,7 +468,7 @@ cd ../..
 ./scripts/test/run-unit-tests.sh
 ```
 
-CI 对每次改动运行确定性门禁，包括下列各项；真实模型的全量卡拉 OK e2e 在独立的 advisory 作业中运行、不阻断合并，发布机与 nightly 才是最终质量判定（见 [BUILD_GUIDE.md](../BUILD_GUIDE.md) §9.5）：
+CI 在每次 push 与 PR 上运行。`e2e`（PTY 端到端）、`karaoke (real model)` 与 `aur (makepkg)` 都是必需作业：任一失败，`required-checks` 即失败并阻断合并。下表列出全部门禁（见 [BUILD_GUIDE.md](../BUILD_GUIDE.md) §9.5）：
 
 | 门禁 | 规则 |
 | --- | --- |
@@ -470,6 +478,9 @@ CI 对每次改动运行确定性门禁，包括下列各项；真实模型的�
 | `scripts/test/check-package-identity.sh` | 各打包位置的应用 ID 与版本一致 |
 | `scripts/test/check-c-strings.sh` | C 代码不得硬编码中文，文案走 i18n key |
 | `scripts/test/package-layout-check.sh`（`TM_LAYOUT_STATIC_ONLY=1`） | `/opt/apps` 前缀、`/usr` 链接、模型常量与接线，不构建软件包 |
+| `e2e` 作业 | PTY 端到端：生命周期、配置迁移、D-Bus/RPC、断线重连、远程前端、大曲库与外观 |
+| `karaoke (real model)` 作业 | 真实 29.7 MB 模型的卡拉 OK 端到端：分段边界、模型加载与输出 |
+| `aur (makepkg)` 作业 | 在已发布 tag 树上 `makepkg`；`.SRCINFO` 与 `PKGBUILD` 一致；校验模型 sha256 |
 | no-D-Bus 构建（无 D-Bus） | 可选 D-Bus 的构建可编译、链接并启动 |
 
 ## 故障排查
