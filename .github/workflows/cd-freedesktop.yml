@@ -6,16 +6,24 @@ name: CD (freedesktop)
 #   - 只用 ubuntu-latest + 系统包做普通 cmake 构建，FFmpeg 走系统共享库，
 #     ONNX Runtime 保持运行期 dlopen 的动态加载路径（不启用 STATIC_LINKING）；
 #   - 不用 docker、不产 deb/rpm/AppImage/UAB，只把二进制打包成 tar.gz 附加到
-#     已发布的 Release；构建失败即工作流失败，不做任何容错。
+#     已发布的 Release；构建失败即工作流失败，不做任何容错；
+#   - workflow_dispatch 仅用于补跑/手动验证：tag 输入留空时回退到最新 Release
+#     的 tag，两种触发走同一套构建、校验与上传逻辑。
 on:
   release:
     types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and attach to
+        required: false
+        type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: cd-freedesktop-${{ github.event.release.tag_name }}
+  group: cd-freedesktop-${{ inputs.tag || github.event.release.tag_name }}
   cancel-in-progress: false
 
 jobs:
@@ -24,13 +32,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      # 版本号只从 tag 推导，不在这里硬编码。
-      TAG: ${{ github.event.release.tag_name }}
+      # 版本号只从 tag 推导，不在这里硬编码。release 事件下 inputs 为空字符串，
+      # 表达式回退到事件里的 tag；workflow_dispatch 则使用手动输入。
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
     steps:
+      # workflow_dispatch 未填 tag 时回退到最新 Release 的 tag；release 事件下
+      # 直接使用事件 tag。输出给 checkout 使用，同时写入后续步骤的 $TAG。
+      - name: Resolve release tag
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${TAG:-}"
+          if [ -z "$tag" ]; then
+            tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)"
+          fi
+          [ -n "$tag" ]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+
       - name: Checkout the release tag
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ steps.resolve.outputs.tag }}
 
       - name: Install build dependencies (Ubuntu)
         run: |
