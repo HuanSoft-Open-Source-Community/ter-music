@@ -151,14 +151,19 @@ static void normalize_mouse_event(const MEVENT *event, UIMouseEvent *out)
      * 修饰位，所以那里 Ctrl/Alt+左键等同普通左键（会选中/播放）；该终端
      * 请用上面的中键备选。
      *
-     * 只认左键的点击位与 RELEASED，不认 BUTTON1_PRESSED：同格按下+松开会由
-     * ncurses 合并成 BUTTON1_CLICKED|修饰位；指针在按下/松开间跨格时合并不
-     * 成立，会分别投递 PRESSED 与 RELEASED，只认 RELEASED 正好开一次。
-     * 若把 PRESSED 也认了，跨格/长按就会"开一次、关一次"——掩码也刻意不
-     * 申请 BUTTON1_PRESSED（见 ui.c）。 */
+     * 只认左键的点击位、RELEASED 与 PRESSED：同格按下+松开会由 ncurses
+     * 合并成 BUTTON1_CLICKED|修饰位（实测按住 500ms 也只投递这一条）；
+     * 指针在按下/松开间跨格时，ncurses 6.4 投递 RELEASED，而 ncurses 6.6
+     * （Ubuntu 26.04 / GitHub ubuntu-latest）改为投递 PRESSED 并丢弃
+     * RELEASED——且这条 PRESSED 不受 mousemask 过滤（掩码没申请也照发，
+     * 见 scripts/test 的 ncurses 6.4/6.6 对照）。因此 PRESSED 也要认，
+     * 否则 6.6 上跨格按下/松开完全无事件，修饰左键备选入口失效。同格
+     * 点击仍只来 CLICKED，不会"开一次、关一次"；掩码仍不申请
+     * BUTTON1_PRESSED（见 ui.c）——6.4 上它不会被投递，6.6 只在跨格时来。 */
     if ((event->bstate & (BUTTON_CTRL | BUTTON_ALT)) &&
         (event->bstate & (BUTTON1_CLICKED | BUTTON1_DOUBLE_CLICKED |
-                          BUTTON1_TRIPLE_CLICKED | BUTTON1_RELEASED))) {
+                          BUTTON1_TRIPLE_CLICKED | BUTTON1_RELEASED |
+                          BUTTON1_PRESSED))) {
         out->right_click = 1;
         return;
     }
