@@ -17,8 +17,9 @@
 | AppImage | Debian 10 容器，glibc 2.28 基线 | `build/appimage/x86_64/*.AppImage` |
 | Linyaps | 宿主 `ll-builder` 原生构建 | `build/linyaps/x86_64/*.uab` 与 `*.layer` |
 
-> 26.4.1.0 发布**不包含** Linyaps UAB/layer（等上游 ll-box 修复释出后再发，见
-> [RELEASE.md](RELEASE.md) 第六节）；发布构建请显式传 `-t deb,rpm,appimage`。
+> 26.4.1.0 发布**不包含** Linyaps UAB/layer（上游 linyaps-box 2.3.6 已于 2026-11-27 发布且含
+> PR #295 修复，但 deepin/linglong 发行源尚未落实，见 [RELEASE.md](RELEASE.md) 第六节）；
+> 发布构建请显式传 `-t deb,rpm,appimage`。
 
 常用选项：
 

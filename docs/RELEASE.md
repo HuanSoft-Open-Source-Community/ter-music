@@ -11,7 +11,7 @@
 | 版本 | 应用 `26.4.1.0`（`APP_VERSION` = `v26.4.1.0`），包版本 `26.4.1.0-1` |
 | tag 名 | `v26.4.1.0`（验收通过后打在最终发布提交上；构建不依赖 tag） |
 | 发布产物 | 1 个 DEB、4 个 RPM（EL7–10）、1 个 AppImage、1 个 AUR 包；源码包/调试包默认产出 |
-| UAB / layer | **本次缓发**：等上游 linyaps-box PR #295 的修复释出后再发布（ll-box ≤ 2.3.5 冷启动重放问题） |
+| UAB / layer | **本次缓发**：上游 linyaps-box 2.3.6 已于 2026-11-27 发布并含 PR #295 修复，但 deepin/linglong 发行源尚未落实，待其落实后再发布（ll-box ≤ 2.3.5 冷启动重放问题） |
 | AUR | 本轮只做本地验收，**不投递**；`_commit` 临时钉在 `32737f0`，投递前改为最终发布提交 |
 | GitHub Release | 人工上传（GitHub Release workflow 已于 2026-08-17 移除） |
 | 合并 | 合入 `testing`（保留 merge 痕迹）；**不合 master** |
@@ -256,9 +256,10 @@ ldconfig -p | grep onnxruntime || echo 'OK：容器内没有系统 ONNX Runtime'
 ## 六、UAB 缓发说明（本次不发布）
 
 - 现象：ll-box ≤ 2.3.5 的冷启动转发在终端队列满时重放已写字节，把重复输出拼进 TUI。
-- 上游：linyaps-box PR #295 已合入 `release/2.3`（merge commit `31ddf04`，2026-11-20），但
-  **尚无包含该修复的发行版**（最新仍是 2.3.5），`master` 也未带上。
-- 决定：ter-music 26.4.1.0 不发布 UAB/layer；等上游释出含修复的版本后，再按本流程补发
+- 上游：linyaps-box PR #295 已合入 `release/2.3`（merge commit `31ddf04`，2026-11-20）；
+  上游 2.3.6 已于 2026-11-27 发布（tag `2.3.6` = `31ddf04`，即 PR #295 的合并提交），
+  该修复已在上游释出，但 `master` 未带上，deepin/linglong 发行源也尚未落实 2.3.6。
+- 决定：ter-music 26.4.1.0 不发布 UAB/layer；待发行源落实 2.3.6 后，再按本流程补发
   Linyaps 产物（届时需要 `ll-builder` 环境与 `-t linyaps`）。
 - 应用内的容器侧守卫只做损害限制，不改变上述上游结论。
 
