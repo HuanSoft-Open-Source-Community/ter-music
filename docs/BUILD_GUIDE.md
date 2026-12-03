@@ -360,7 +360,7 @@ TM_LAYOUT_STATIC_ONLY=1 ./scripts/test/package-layout-check.sh   # 无构建工�
 | 作业 | 覆盖内容 | 门禁 |
 | --- | --- | --- |
 | `build (ubuntu/fedora/arch)` | 三发行版编译 + `--help`/CLI 冒烟；Ubuntu 额外跑 daemon/D-Bus 与 PTY 启动冒烟 | required |
-| `strict-warnings` | Ubuntu 上 `-Wall -Wextra -Werror` 全量编译 | required |
+| `strict-warnings` | Ubuntu 上 `-Wall -Wextra` 全量告警编译；`-Werror` 仅作用于 6 类真缺陷（隐式函数声明、隐式 int、指针类型不兼容、int 转换、return-type、format-security） | required |
 | `build (no D-Bus)` | 屏蔽 `dbus-1.pc` 后从零 configure/build，保证 `!HAVE_DBUS` 分支可编译 | required |
 | `shellcheck` | `scripts/build/*.sh`、`scripts/docker/*.sh`、`scripts/test/*.sh`（`-S warning`；SC1111 是全角引号排版误报） | required |
 | `gates` | 纯度/配置归属/包身份/i18n/C 字符串字面量门禁、`TM_UNIT_STRICT=1` 单测、打包布局静态断言 | required |
@@ -368,6 +368,15 @@ TM_LAYOUT_STATIC_ONLY=1 ./scripts/test/package-layout-check.sh   # 无构建工�
 | `karaoke (real model)` | 真实模型全量 karaoke e2e（换源/分段/模型） | required |
 | `aur (makepkg)` | 在已发布 tag 树上 `makepkg`，断言版本、`.SRCINFO` 与模型校验值 | required |
 | `required-checks` | 汇总以上全部必需作业；分支保护只认它 | 汇总 |
+
+`strict-warnings` 不是全量 `-Werror`：它保留 `-Wall -Wextra` 全量告警，但只把 6 类真缺陷提升为错误——`implicit-function-declaration`、`implicit-int`、`incompatible-pointer-types`、`int-conversion`、`return-type`、`format-security`。存量约 264 条告警（约 100 个文件，多为 `missing-braces`、`stringop-truncation` 等风格类）不在本次发布范围，一次性清零不现实。旧写法把 `-DCMAKE_C_FLAGS="-Wall -Wextra -Werror"` 拆在两行 plain scalar 里，YAML 折叠后 `\` 与续行粘成单个参数，CMake 实际拿到空的 `CMAKE_C_FLAGS`，门禁从未真正生效。本地复现全量告警计数：
+
+```bash
+cmake -B /tmp/w -S . -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS="-Wall -Wextra"
+cmake --build /tmp/w -j4 2>&1 | grep -c "warning:"
+```
+
+CI 中同样可从 `strict-warnings` 作业的 Build 步骤日志直接看到全部告警（`-Werror` 只对其中的 6 类判红）；后续另开任务逐批收敛，再评估恢复全量 `-Werror`。
 
 `e2e` 曾因托管 runner 的非交互 shell 没有 `TERM` 而红：ncurses `initscr()` 初始化失败，核心未启动，`--attach-only`/`show --json` 断言随之失败。根因修复在 `scripts/test/lifecycle-driver.py` 与 `scripts/test/offline-reconnect-e2e.sh`（缺 `TERM` 时补 `xterm-256color`），不是放宽门禁。
 
