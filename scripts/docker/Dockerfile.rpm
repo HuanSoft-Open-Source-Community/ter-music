@@ -72,38 +72,12 @@ RUN if [ "$EL_VERSION" = "7" ]; then \
 # FFmpeg 源码由 docker-build.sh 从宿主 .cache/sources 复制进构建上下文，
 # 只下载一次；这里不再 curl 远端。
 COPY ffmpeg-${FFMPEG_VERSION}.tar.gz /tmp/ffmpeg.tar.gz
+COPY build-ffmpeg-static.sh /tmp/build-ffmpeg-static.sh
 
-# 编码器：卡拉OK分段缓存要写 segNNN.inst/soft.flac（karaoke_worker.c 用
-# avcodec_find_encoder(AV_CODEC_ID_FLAC) + "flac" muxer），--disable-everything
-# 会连编码器/封装器一起关掉，只开解码器的话"内置消音"会在写段时失败
-# （Requested output format 'flac' is not known / 缺少 FLAC 编码器）。
-# 这里按最小面开启：flac 编码器 + flac 封装器（另留 pcm_s16le/wav 作回退路径）。
-
-# FFmpeg 静态库；EL7 用 devtoolset-11 以获得足够新的 C 工具链。
+# EL7 使用 devtoolset-11 构建 FFmpeg。
 RUN if [ "$EL_VERSION" = "7" ]; then . /opt/rh/devtoolset-11/enable; fi; \
-    tar -xzf /tmp/ffmpeg.tar.gz -C /tmp && \
-    cd /tmp/ffmpeg-${FFMPEG_VERSION} && \
-    { ./configure \
-        --enable-static --disable-shared \
-        --enable-pic \
-        --disable-programs --disable-doc \
-        --disable-everything \
-        --enable-decoder="mp3*,aac*,flac,vorbis*,opus,wavpack*,wmav*,ape,alac,pcm*,libopus,png,mjpeg,bmp,gif,webp" \
-        --enable-demuxer="mp3,aac,flac,ogg,opus,wav,wv,wma*,ape,alac,mov,m4a,rm,aiff,image2,png_pipe,webp_pipe,bmp_pipe,gif" \
-        --enable-encoder="flac,pcm_s16le,mjpeg" \
-        --enable-muxer="flac,wav" \
-        --enable-parser="mpegaudio,aac,flac,vorbis,opus" \
-        --enable-protocol="file" \
-        --enable-filter="aresample" \
-        --disable-network --disable-iconv \
-        --disable-libxcb --disable-xlib --enable-zlib --disable-bzlib \
-        --disable-vaapi --disable-vdpau --disable-cuda \
-        --disable-x86asm \
-        --disable-ffplay --disable-ffprobe --disable-ffmpeg \
-      || { echo "=== ffbuild/config.log (tail) ==="; tail -n 120 ffbuild/config.log; exit 1; }; } && \
-    make -j"$(nproc)" && \
-    make install && \
-    rm -rf /tmp/ffmpeg-${FFMPEG_VERSION} /tmp/ffmpeg.tar.gz
+    bash /tmp/build-ffmpeg-static.sh /usr/local /tmp/ffmpeg-build "$(nproc)" /tmp/ffmpeg.tar.gz --enable-pic && \
+    rm -rf /tmp/ffmpeg-build /tmp/ffmpeg.tar.gz /tmp/build-ffmpeg-static.sh
 
 # 内置消音运行库：ONNX Runtime 静态库（含合并的第三方依赖）。
 # EL7–10 都没有 libonnxruntime 包，所以官方 rpm 把 ORT 静态链接进 ter-music。

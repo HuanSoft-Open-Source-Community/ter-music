@@ -13,47 +13,45 @@ VERSION := $(shell dpkg-parsechangelog -SVersion | sed -E 's/-[^-]+$$//')
 APP_ID := cn.org.huansoft.ter-music
 PREFIX := /opt/apps/$(APP_ID)/files
 
-# 内置消音模型（UVR-MDX-NET 3 / 9662）是随包数据文件，不进入 git。
-# 查找顺序（先到先得）：
-#   1. 显式传入的 TER_MUSIC_BUNDLED_MODEL（scripts/build/build-deb.sh 注入绝对路径，
-#      该脚本已用 tm_ensure_model 校验过大小与 SHA-256）；
-#   2. $(CURDIR)/.tm-bundled-model/（build-deb.sh 的 staging；--with-source 源码包自包含）；
-#   3. 源包根目录同名文件（OBS 源服务 _service 的预取落点；并兼容源码树展开在上级目录）。
-# 只有 clean 目标允许缺模型；真正的构建目标缺模型直接 $(error)，避免产出坏包。
-# 文件大小与 SHA-256 最终由 CMake 在出包前校验（TER_MUSIC_BUNDLED_MODEL_{SIZE,SHA256}）。
+# 优先使用显式指定的模型，其次查找源码包内的模型和 OBS 源服务产物。
+# OBS 将独立源文件放在 BUILD 的同级 SOURCES 目录。CMake 会验证大小和 SHA-256。
 TER_MUSIC_MODEL_FILE := UVR_MDXNET_3_9662.onnx
-TM_MODEL_EXPLICIT := $(strip $(TER_MUSIC_BUNDLED_MODEL))
-ifneq ($(TM_MODEL_EXPLICIT),)
-TER_MUSIC_BUNDLED_MODEL := $(TM_MODEL_EXPLICIT)
-else
-TER_MUSIC_BUNDLED_MODEL := $(firstword $(wildcard \
+TM_MODEL_PATH := $(or $(strip $(TER_MUSIC_BUNDLED_MODEL)),$(firstword $(wildcard \
 	$(CURDIR)/.tm-bundled-model/$(TER_MUSIC_MODEL_FILE) \
 	$(CURDIR)/$(TER_MUSIC_MODEL_FILE) \
-	$(CURDIR)/../$(TER_MUSIC_MODEL_FILE)))
-endif
+	$(CURDIR)/../SOURCES/$(TER_MUSIC_MODEL_FILE) \
+	$(CURDIR)/../SOURCES/_service:download_url:$(TER_MUSIC_MODEL_FILE) \
+	$(CURDIR)/../$(TER_MUSIC_MODEL_FILE))))
 
-TM_BUILD_GOALS := $(filter-out clean,$(or $(MAKECMDGOALS),all))
-ifneq ($(strip $(TM_BUILD_GOALS)),)
-ifeq ($(strip $(TER_MUSIC_BUNDLED_MODEL)),)
-$(error 内置模型文件不存在：请用 OBS 源服务预取（仓库根 _service 的 obs-service-download_url + obs-service-verify_file 会把 UVR_MDXNET_3_9662.onnx 下载并校验到源包根），或运行 scripts/build/build-deb.sh（模型落到 .tm-bundled-model/），或用 TER_MUSIC_BUNDLED_MODEL 指向已校验的 UVR_MDXNET_3_9662.onnx)
-endif
-ifneq ($(TM_MODEL_EXPLICIT),)
-ifeq ($(wildcard $(TER_MUSIC_BUNDLED_MODEL)),)
-$(error 显式指定的内置模型不存在：$(TER_MUSIC_BUNDLED_MODEL)（必须指向已校验的 UVR_MDXNET_3_9662.onnx；OBS 源包用 _service 预取（obs-service-download_url + obs-service-verify_file），本地用 scripts/build/build-deb.sh 构建）)
-endif
-endif
-endif
+# Docker 的发行包构建可显式复用镜像中的静态库，OBS 默认现场编译。
+FFMPEG_BUILD_DIR := $(CURDIR)/build/ffmpeg
+FFMPEG_PREFIX := $(or $(strip $(TER_MUSIC_FFMPEG_PREFIX)),$(FFMPEG_BUILD_DIR)/install)
+FFMPEG_JOBS := $(or $(patsubst parallel=%,%,$(filter parallel=%,$(DEB_BUILD_OPTIONS))),1)
 
 %:
 	dh $@ --buildsystem=cmake --builddirectory=build
 
 override_dh_auto_configure:
-	dh_auto_configure -- \
+	test -f "$(TM_MODEL_PATH)" || { \
+		printf '%s\n' '找不到内置模型 $(TER_MUSIC_MODEL_FILE)（$(TM_MODEL_PATH)）。请检查 OBS 源服务的产物，或设置 TER_MUSIC_BUNDLED_MODEL。' >&2; \
+		exit 1; \
+	}
+ifeq ($(strip $(TER_MUSIC_FFMPEG_PREFIX)),)
+	bash scripts/build/build-ffmpeg-static.sh "$(FFMPEG_PREFIX)" "$(FFMPEG_BUILD_DIR)" "$(FFMPEG_JOBS)"
+endif
+	for lib in avcodec avfilter avformat avutil swresample swscale; do \
+		test -s "$(FFMPEG_PREFIX)/lib/lib$$lib.a" && \
+		test -s "$(FFMPEG_PREFIX)/lib/pkgconfig/lib$$lib.pc" || { \
+			printf '缺少静态 FFmpeg 组件 lib%s（%s）\n' "$$lib" "$(FFMPEG_PREFIX)" >&2; \
+			exit 1; \
+		}; \
+	done
+	PKG_CONFIG_PATH="$(FFMPEG_PREFIX)/lib/pkgconfig$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH}" dh_auto_configure -- \
 		-DCMAKE_BUILD_TYPE=Release \
 		-DCMAKE_INSTALL_PREFIX=$(PREFIX) \
 		-DSTATIC_LINKING=ON \
 		-DTER_MUSIC_VERSION=$(VERSION) \
-		-DTER_MUSIC_BUNDLED_MODEL=$(TER_MUSIC_BUNDLED_MODEL)
+		-DTER_MUSIC_BUNDLED_MODEL="$(TM_MODEL_PATH)"
 
 override_dh_auto_test:
 	@:

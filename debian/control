@@ -3,7 +3,9 @@ Section: sound
 Priority: optional
 Maintainer: 浣软科技（HuanSoft） <yxzl666xx@outlook.com>
 Build-Depends:
+ ca-certificates,
  cmake,
+ curl,
  debhelper-compat (= 13),
  libdbus-1-dev,
  libncursesw5-dev | libncurses-dev,
