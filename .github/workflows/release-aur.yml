@@ -1,0 +1,115 @@
+name: AUR release assets
+
+# 把当前 AUR 配方（PKGBUILD 与由它生成的 .SRCINFO）作为资产附加到已发布的
+# GitHub Release：给 AUR 用户/打包者一个与 Release 对应的、可复现的入口。
+# 边界：只操作 GitHub Release，不做 AUR 投递（不推 aur.archlinux.org、不发
+# SSH、不创建 AUR 仓库）。
+#
+# 触发：
+#   - release: published      发布流程创建 Release 后自动附带两个资产；
+#   - workflow_dispatch       补跑/回填：tag 留空时回退到最新 Release 的 tag。
+#
+# 元数据来源是默认分支而不是 release tag：按 PKGBUILD 顶部的发布顺序，先推
+# tag、再合入 pkgver 升版与 .SRCINFO，所以默认分支上的 PKGBUILD 才与刚发布
+# 的 tag 同版本。若默认分支 pkgver 与 tag 不一致（例如升版 PR 还没合入），
+# 工作流会明确失败，绝不把错版本的配方传上去——此时先合入升版再重新 dispatch。
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach PKGBUILD/.SRCINFO to
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-aur-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  attach-aur-metadata:
+    name: attach PKGBUILD/.SRCINFO
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 20
+    env:
+      # release 事件下 inputs 为空，回退到事件里的 tag；workflow_dispatch
+      # 则使用手动输入（留空则由下面的 Resolve 步骤查最新 Release）。
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    steps:
+      # archlinux:latest 是极小镜像（无 git），而 actions/checkout 依赖 git
+      # 拉取仓库；这一步必须排在 checkout 之前。
+      - name: Bootstrap git for checkout
+        run: pacman -Syu --noconfirm --needed git
+
+      - name: Checkout the default branch (recipe source of truth)
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Install packaging tools
+        run: pacman -Syu --noconfirm --needed base-devel git github-cli
+
+      # release 事件下 tag 来自事件本身；workflow_dispatch 未填 tag 时回退到
+      # 最新 Release 的 tag，保证补跑不需要手工抄 tag。
+      - name: Resolve release tag
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${TAG:-}"
+          if [ -z "$tag" ]; then
+            tag="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)"
+          fi
+          [ -n "$tag" ]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+
+      - name: Recipe version matches the release tag
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          pkgver="$(sed -n 's/^pkgver=\(.*\)$/\1/p' PKGBUILD)"
+          [ -n "$pkgver" ] && [ "$pkgver" = "$version" ] || {
+            echo "::error::PKGBUILD pkgver=${pkgver:-<空>} 与 Release tag $TAG 不一致；先合入 pkgver 升版与 .SRCINFO，再重新运行本工作流" >&2
+            exit 1
+          }
+          # 配方必须锚定 tag 而不是 commit；v$pkgver 在上面的版本断言下即 $TAG。
+          grep -Fq 'ter-music::git+https://github.com/HuanSoft-Open-Source-Community/ter-music.git#tag=v$pkgver' PKGBUILD
+          ! grep -q '#commit=' PKGBUILD
+          # 远端 tag 必须存在，并打印以便审计（annotated tag 会多一行 ^{}）。
+          git ls-remote --tags origin "refs/tags/$TAG"
+
+      - name: Regenerate .SRCINFO and require it to match the repository copy
+        run: |
+          set -euo pipefail
+          useradd -m builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          su builder -c "cd '$GITHUB_WORKSPACE' && makepkg --printsrcinfo" > /tmp/.SRCINFO.generated
+          diff -u /tmp/.SRCINFO.generated .SRCINFO
+          grep -Fq "source = ter-music::git+https://github.com/HuanSoft-Open-Source-Community/ter-music.git#tag=v${TAG#v}" .SRCINFO
+          ! grep -q '#commit=' .SRCINFO
+
+      - name: Upload PKGBUILD and .SRCINFO to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" PKGBUILD .SRCINFO \
+            --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Verify both assets are attached
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          assets="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --json assets -q '.assets[].name')"
+          printf '%s\n' "$assets"
+          printf '%s\n' "$assets" | grep -Fx 'PKGBUILD'
+          printf '%s\n' "$assets" | grep -Fx '.SRCINFO'

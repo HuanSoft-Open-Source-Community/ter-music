@@ -82,9 +82,16 @@ export XDG_CONFIG_HOME="$WORK_DIR/home/.config"
 export XDG_CACHE_HOME="$WORK_DIR/home/.cache"
 mkdir -p "$XDG_CONFIG_HOME" "$WORK_DIR/big"
 
-info "造素材：$BIG_COUNT 个小 wav（与 cli-subcommands-smoke.sh 同一口径：0.05s 正弦）"
+# 前 BIG_COUNT-1 个仍是 0.05s（保持 600 条分块装载的压力不变）；最后一个给 1.0s：
+# 0.05s 素材 + 单曲循环时，核心每个 ~20ms tick 只把 state 置为 playing 约 2ms，
+# 随后 EOS 又立刻回到 stopped（实测 duty≈9%）。CI run 47174242406 里 60 次采样
+# （每次 ~236ms）全部落进 stopped 间隙，于是出现「PlayAt 后 state=stopped」的假红；
+# 给最后一行一个真实可播放的时长后，"在播"才是可稳定观测的事件。
+info "造素材：$((BIG_COUNT - 1)) 个 0.05s + 1 个 1.0s wav（0.05s 口径同 cli-subcommands-smoke.sh）"
 for i in $(seq 1 "$BIG_COUNT"); do
-    ffmpeg -hide_banner -loglevel error -f lavfi -i "sine=frequency=440:duration=0.05" \
+    dur=0.05
+    [ "$i" -eq "$BIG_COUNT" ] && dur=1.0
+    ffmpeg -hide_banner -loglevel error -f lavfi -i "sine=frequency=440:duration=$dur" \
         -c:a pcm_s16le -y "$WORK_DIR/big/track$(printf '%03d' "$i").wav" 2>/dev/null
 done
 made="$(find "$WORK_DIR/big" -name '*.wav' | wc -l)"
@@ -230,11 +237,26 @@ else
 fi
 state=""
 track=""
-for _ in $(seq 1 20); do
-    state="$(play_state)"
-    track="$(cur_track_path)"
-    [ "$state" = "playing" ] && break
-    sleep 0.3
+# 一次 Info.GetInfo 同时取 state 与 track，避免两次 RPC 之间跨过 EOS/单曲循环
+# 交接窗口，造成“state=playing 但 track 已被清空”的假象。最后一首是 1.0s 的真实
+# 时长素材（见上方造素材段落），单曲循环下 playing 是持续状态，60×0.1s 的轮询必然
+# 命中；断言仍要求真的 playing + 正确曲目，没有放宽任何检查。
+for _ in $(seq 1 60); do
+    snapshot="$(info_json)"
+    state="$(printf '%s' "$snapshot" | python3 -c '
+import json, sys
+try:
+    print(json.load(sys.stdin)["playback"]["state"])
+except Exception:
+    print("?")' 2>/dev/null)"
+    track="$(printf '%s' "$snapshot" | python3 -c '
+import json, sys
+try:
+    print((json.load(sys.stdin).get("track") or {}).get("path") or "")
+except Exception:
+    print("")' 2>/dev/null)"
+    [ "$state" = "playing" ] && [ -n "$track" ] && break
+    sleep 0.1
 done
 if [ "$state" = "playing" ]; then
     ok "播的是最后一行（Info 快照 playback.state=playing）"

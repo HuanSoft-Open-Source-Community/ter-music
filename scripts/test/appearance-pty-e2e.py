@@ -80,8 +80,9 @@ def run_case(binary, name, mode=None, reply_after=None, reply=b"", replies=None,
              config_version=None, duration=3.6, key_steps=None,
              user_layout=None, layout_sel=None, focus_at=None, term=None,
              extra_args=None, snapshots=None, prep=None, wrapper=None,
-             latency_keys=None):
+             latency_keys=None, size=(24, 80)):
     """运行一个 pty 场景，返回 Result（含原始输出、探测次数与落盘配置）。"""
+    rows, cols = size
     root = tempfile.mkdtemp(prefix="tm-appearance-", dir="/tmp")
     home = os.path.join(root, "home")
     cache = os.path.join(root, "cache")
@@ -134,7 +135,7 @@ def run_case(binary, name, mode=None, reply_after=None, reply=b"", replies=None,
             os.execvpe(argv[0], argv, env)
         finally:
             os._exit(1)
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
     started = time.time()
     reply_at = None
@@ -218,7 +219,7 @@ def run_case(binary, name, mode=None, reply_after=None, reply=b"", replies=None,
                     pass
 
     for label, length in snap_taken:
-        screen = Screen(24, 80)
+        screen = Screen(rows, cols)
         screen.feed(result.out[:length])
         # compressed=True 去掉宽字符占位空格，便于中文子串断言。
         result.screens[label] = [line.rstrip() for line in screen.lines(compressed=True)]
@@ -238,13 +239,14 @@ def saved_value(saved, tag):
 
 def quick_tui(binary, env, seconds=3.0):
     """跑一次 TUI 再 q 退出；用于让程序自己建好 library.db 骨架。"""
+    rows, cols = 24, 80
     pid, fd = pty.fork()
     if pid == 0:
         try:
             os.execvpe(binary, [binary, "--frontend=local"], env)
         finally:
             os._exit(1)
-    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 80, 0, 0))
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
     deadline = time.time() + seconds
     while time.time() < deadline:
         try:
@@ -506,12 +508,14 @@ def run_suite(binary, only=None):
 
     @case
     def anchorless_reply():
-        # 第二道防线：ESC 已被别处消费；约 1s 后到达的合法 anchorless 余片
-        # 仍须在“查询应答窗口”内被整段吞掉并触发变体重算（且不上屏）。
+        # 第二道防线：ESC 已被别处消费；注入点必须落在启动探测的 3.0s 应答窗口内。
+        # 历史上这里写 3.0s，正好压在 APPEARANCE_REPLY_WINDOW_MS=3000 的边界上：
+        # 慢机器上「读到首字节 → 完成分类」跨过 deadline，余片会被当普通输入回放，
+        # 变体重算不触发（CI run 47184647545 的 anchorless_reply/anchorless_reply_st）。
         r = run_case(binary, "anchorless-reply", mode=0,
                      duration=4.6,
                      snapshots=[(4.0, "after_reply")],
-                     key_steps=[(3.0, b"]11;rgb:ffff/ffff/ffff\x07")])
+                     key_steps=[(1.5, b"]11;rgb:ffff/ffff/ffff\x07")])
         screen = screen_text(r, "after_reply")
         checks = [
             (r.queries >= 1, "启动探测已发出 OSC11 查询（窗口开启）"),
@@ -524,9 +528,10 @@ def run_suite(binary, only=None):
     @case
     def anchorless_reply_st():
         # t11 F1：ST（ESC '\\'）终止的 anchorless 应答必须与 BEL 一样被整段吞掉。
+        # 注入点 1.5s：离 3.0s 应答窗口边界留出足够余量（原 3.0s 压线，CI 慢机必红）。
         r = run_case(binary, "anchorless-reply-st", mode=0, duration=4.6,
                      snapshots=[(4.0, "after_reply")],
-                     key_steps=[(3.0, b"]11;rgb:ffff/ffff/ffff\x1b\\")])
+                     key_steps=[(1.5, b"]11;rgb:ffff/ffff/ffff\x1b\\")])
         screen = screen_text(r, "after_reply")
         checks = [
             (r.queries >= 1, "启动探测已发出 OSC11 查询（窗口开启）"),
@@ -966,7 +971,11 @@ def run_suite(binary, only=None):
 
     @case
     def stage_preset():
-        r = run_case(binary, "stage-preset", mode=1, layout_sel="stage")
+        # 24x80 下 stage 布局的频谱只有 3 行（可读高度 4 行），会触发
+        # compact fallback（信息 + 控制区），亮色表断言需要完整布局才成立；
+        # 因此用能放下五个窗格的 30x100 终端验证预设亮色表。
+        r = run_case(binary, "stage-preset", mode=1, layout_sel="stage",
+                     size=(30, 100))
         checks = [
             ({236, 94, 24, 28, 90} <= r.colours, "stage 预设亮色表完整生效"),
             (not (r.colours & {37, 198, 208, 10}), "stage 亮色下无暗色值"),

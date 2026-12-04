@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  OBS 源服务：在提交源包时由 OBS 服务端预取内置消音模型（模型是随包数据文件，不进入 git）。
+
+  Debian Policy §4.9 禁止 required targets 联网，sbuild 自 trixie 起也默认断网，
+  因此 debian/rules 不能在构建期下载；prefetch 只能放在源服务里做。
+
+  1) download_url：按官方 URL 下载到源包根目录，文件名固定为 UVR_MDXNET_3_9662.onnx
+     （与 scripts/build/common.sh 的 TM_MODEL_URL / TM_MODEL_NAME 一致）。
+  2) verify_file：用 SHA-256 断言文件完整（与 CMakeLists.txt 的
+     TER_MUSIC_BUNDLED_MODEL_SHA256 及 common.sh 的 TM_MODEL_SHA256 完全一致），
+     不符即让提交失败，绝不把坏模型带进构建。
+
+  debian/rules 会依次查找：显式 TER_MUSIC_BUNDLED_MODEL → .tm-bundled-model/ →
+  源包根同名文件（本服务落点），见 debian/rules 顶部注释。
+  本地不走 OBS 时用 scripts/build/build-deb.sh（下载、校验后注入）。
+
+   mode="serveronly"：只在 OBS 服务端随提交执行，本地 osc build 不触发下载
+   （合法取值见 OBS 文档 "Modes of Source Services"；不写 mode 等于服务端+本地都跑）。
+   依赖的 OBS 服务包：obs-service-download_url、obs-service-verify_file。
+-->
+<services>
+  <service name="download_url" mode="serveronly">
+    <param name="url">https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR_MDXNET_3_9662.onnx</param>
+    <param name="filename">UVR_MDXNET_3_9662.onnx</param>
+  </service>
+  <service name="verify_file" mode="serveronly">
+    <param name="verifier">sha256</param>
+    <param name="checksum">e02220e80d8253f4c2209f8924298b2b686bbdf2868b788ff5500fb9bd94aadc</param>
+    <param name="file">UVR_MDXNET_3_9662.onnx</param>
+  </service>
+</services>

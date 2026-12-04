@@ -197,8 +197,10 @@ static_checks() {
         "build-deb.sh 导出模型绝对路径给 debian/rules"
     has_grep "scripts/build/build-deb.sh" '\.tm-bundled-model' \
         "build-deb.sh 把模型复制进 deb staging（源码包自包含）"
-    has_grep "debian/rules" 'TER_MUSIC_BUNDLED_MODEL = \$(CURDIR)/\.tm-bundled-model/UVR_MDXNET_3_9662.onnx' \
+    has_fixed "debian/rules" '.tm-bundled-model/$(TER_MUSIC_MODEL_FILE)' \
         "debian/rules 在无环境变量时回退到源码树 staging 模型"
+    has_fixed "debian/rules" 'TER_MUSIC_MODEL_FILE := UVR_MDXNET_3_9662.onnx' \
+        "debian/rules 的模型文件名可被 OBS 源服务与本地 staging 复用"
     # RPM 源码包改为单份 EL 中立：模型不进源码 tarball，由 spec %prep 在
     # 构建期注入（tm_stage_bundled_model 内含 size/SHA256 校验）。
     has_grep "$spec" 'tm_stage_bundled_model \.tm-bundled-model' \
