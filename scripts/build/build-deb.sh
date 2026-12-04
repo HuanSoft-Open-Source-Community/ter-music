@@ -86,6 +86,9 @@ fi
 
 tm_log_info "DEB build: version=${VERSION} arch=${ARCH} source=${WITH_SOURCE} debug=${WITH_DEBUGINFO}"
 
+# 复用 Dockerfile.debian10 从同一份源码编译到镜像中的静态库。
+export TER_MUSIC_FFMPEG_PREFIX=/usr/local
+
 # 内置消音模型：下载/校验到 .tmp/models 缓存并复用；debian/rules 通过
 # TER_MUSIC_BUNDLED_MODEL 拿绝对路径注入，模型不复制进源码树。
 tm_ensure_model || exit 1

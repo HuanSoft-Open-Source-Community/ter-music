@@ -123,6 +123,7 @@ fi
 if [ "$NEED_FFMPEG" = true ]; then
     tm_ensure_ffmpeg_source || exit 1
     cp -f "$TM_FFMPEG_SOURCE" "$context/ffmpeg-${TM_FFMPEG_VERSION}.tar.gz"
+    cp -f "${TM_REPO_ROOT}/scripts/build/build-ffmpeg-static.sh" "$context/build-ffmpeg-static.sh"
     CONTEXT_BUILD_ARGS+=(--build-arg "FFMPEG_VERSION=${TM_FFMPEG_VERSION}")
 fi
 if [ "$NEED_APPIMAGETOOL" = true ]; then
