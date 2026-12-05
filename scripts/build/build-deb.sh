@@ -84,6 +84,12 @@ if ! tm_is_container; then
     exec "${REPO_ROOT}/scripts/docker/docker-build.sh" "${xb_args[@]}" -- "${inner[@]}"
 fi
 
+# 官方镜像内 FFmpeg/ORT 静态库位于 /usr/local（见 Dockerfile.debian10），
+# 这里显式声明 static-ffmpeg 构建 profile：debian/control 中 libav*-dev
+# 的 <!pkg.cn.org.huansoft.ter-music.static-ffmpeg> 守卫随之失效，
+# 避免去发行版仓库找不存在的依赖；OBS 侧不带该 profile，保持动态链接。
+export DEB_BUILD_PROFILES="${DEB_BUILD_PROFILES:+${DEB_BUILD_PROFILES} }pkg.cn.org.huansoft.ter-music.static-ffmpeg"
+
 tm_log_info "DEB build: version=${VERSION} arch=${ARCH} source=${WITH_SOURCE} debug=${WITH_DEBUGINFO}"
 
 # 内置消音模型：下载/校验到 .tmp/models 缓存并复用；debian/rules 通过
