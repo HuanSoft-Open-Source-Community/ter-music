@@ -58,7 +58,7 @@ deb/rpm/appimage（以及构建 linyaps 时的 UAB/layer）产物同时复制到
   可靠覆盖。
 - AppImage 自带 `libxml2.so.2` 及其依赖。
 - AUR 在 Arch 容器内 `makepkg` + `pacman -U` 安装验收，本轮不投递；Release 附 `PKGBUILD`/`.SRCINFO`。
-- Debian 源码包若在 OBS 上构建，模型由仓库根 `_service` 预取（`obs-service-download_url` + `obs-service-verify_file`，`serveronly`）；`debian/rules` 依次查找显式 `TER_MUSIC_BUNDLED_MODEL`、`.tm-bundled-model/`、源包根。Debian Policy §4.9 禁止构建期联网。
+- Debian 源码包若在 OBS 上构建，模型有两种给法：与 `.dsc` 一起作为普通文件上传，或由 OBS 服务端 `_service`（`obs-service-download_url` + `obs-service-verify_file`）展开；两种方式下 OBS 都把源目录复制进构建根 `SOURCES/`，而 `.dsc` 本身不含模型，因此 `debian/rules` 需有 `$(CURDIR)/../SOURCES/` 候选（机制与实测见 `docs/BUILD_GUIDE.md` §11）。Debian Policy §4.9 禁止构建期联网。
 - 所有包统一安装到 `/opt/apps/cn.org.huansoft.ter-music/files`，`/usr` 下只有符号链接
   （`/usr/bin/ter-music`、desktop 与 4 个图标）；AppImage 内部同布局，`AppDir/usr` 全为相对
   链接。

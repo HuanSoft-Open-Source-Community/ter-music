@@ -73,7 +73,7 @@ DEB/RPM 源码包与调试包默认产出；不需要时传入 `--without-source
 - 未注入时 CMake 只 WARNING、不装占位模型：源码构建的 `make install` 产物不含模型，运行期提示“内置模型缺失”并播原声。
 - `*.onnx` 与 `/.tmp/models/` 均在 `.gitignore`；`aria2` 只在构建镜像里，不新增运行时依赖。
 - DEB 源码包会包含 staging 里的 `.tm-bundled-model/`（体积约 +28 MB），无外部缓存也能重建；RPM 的 EL 中立 src.rpm 不含 `.onnx`，模型改在 `%prep` 构建期下载 + 校验后注入（见 §3）。
-- OBS 只走 `debian/` 打包、不跑本仓库构建脚本时，由仓库根的 `_service` 在提交源包阶段预取模型（`mode="serveronly"`，只在 OBS 服务端执行；需安装 `obs-service-download_url`、`obs-service-verify_file`）：`download_url` 按官方 URL 下载 `UVR_MDXNET_3_9662.onnx` 到源包根，`verify_file` 用 SHA-256 校验（与 `CMakeLists.txt` / `common.sh` 的 pin 一致）；随后 `debian/rules` 命中“源包根同名文件”路径。不要改成 `debian/rules` 构建期下载：Debian Policy §4.9 禁止 required targets 联网，sbuild 自 trixie 起也默认断网。
+- OBS（§11）不跑本仓库构建脚本，且**两种取源方式都要让模型落到 `SOURCES/`**：① 直接上传源包（本次交付即此：源包只有 `.dsc`、`.orig.tar.xz`、`.debian.tar.xz` 与模型文件，OBS 包上没有 `_service`）；② 或用 OBS 服务端保存的 `_service`（`git_deb_tar` + `download_url` + `verify_file`）现场展开，模型以 `_service:download_url:UVR_MDXNET_3_9662.onnx` 出现，OBS 落盘时去掉 `_service:<svc>:` 前缀。两种方式下模型都只在**展开后的源目录**里，**不在** `.dsc` 的 `.orig.tar.xz` / `.debian.tar.xz` 里；obs-build 把源目录全量复制到 `/usr/src/packages/SOURCES/`（`build:877` / `build:1905-1909`），而 `debian/rules` 在 `BUILD/` 里执行（`$(CURDIR)`），所以模型候选必须包含 `$(CURDIR)/../SOURCES/`，否则构建目标直接 `$(error)`。改 git 里的 `_service` 不会同步到 OBS（服务端副本），操作见 §11.1/§11.4。不要改成 `debian/rules` 构建期下载：Debian Policy §4.9 禁止 required targets 联网，OBS 的 chroot 只有 `file:///.build.binaries`，也没有外网。
 
 ### ONNX Runtime 静态库（官方包内置消音）
 
@@ -446,3 +446,149 @@ Release 创建并发布后，两个工作流在 `release: published` 上追加�
 - **AppImage 解包失败（`--appimage-extract` 返回 1）**：runtime 不认该压缩算法；构建脚本已固定 `--comp zstd`，不要改回 xz。
 - **模型下载失败 / 校验失败**：`tm_ensure_model` 会打印 URL 与期望的大小/SHA-256；网络不通可手工把 `UVR_MDXNET_3_9662.onnx` 放进 `.tmp/models/` 后重试，坏文件会先被丢弃。`-DTER_MUSIC_BUNDLED_MODEL` 指向的文件不符时 CMake 直接 `FATAL_ERROR`，不会产出缺模型或带坏模型的包。
 - **EL7 报 `CURLOPT_XFERINFOFUNCTION` 未声明 / ncurses 字段缺失**：源码已按 libcurl < 7.32、ncurses 5.x 做条件编译兼容；报错说明构建用的不是最新源码。
+- **OBS 构建失败**：先查 §11.7 排错表。典型：`找不到内置模型`（模型不在 `SOURCES/`，或 rules 缺 `../SOURCES/` 候选）；`have choice for libncursesw5-dev | libncurses-dev`（项目 prjconf `Prefer: libncurses-dev`）；`unwanted binary file: debian/onnxruntime/...`（源树里放了软链，或 `*.so` 实体没改名 `.so.1.21` 且没列进 `debian/source/include-binaries`）；`STATIC_LINKING=ON` 找不到静态 FFmpeg（仅本地静态链会出现：确认镜像 `/usr/local` 有静态库、`build-deb.sh` 已导出 static-ffmpeg profile）；loong64 构建 4 秒失败 `chroot: failed to run command 'dpkg'`（worker init 缓存损坏，不是包内问题）。
+
+## 11. OBS 构建（obs22.odata.cc）
+
+OBS 实例 `https://obs22.odata.cc` 上的 `home:Admin:app/ter-music` 是**独立的社区构建路径**，与 §0–§6 的发布链互不影响，也不是官方发布渠道。2026-12-05 的实际交付中，非 amd64 三个目标格已经在演练项目 `home:yxzl666xx` 构建成功（Deepin_25/aarch64、Deepin_25/loong64、Deepin_23/loong64），产物与校验记录在交付目录的 `debs-2026-12-05/MANIFEST.md`（交付时随桌面目录提供，不在仓库内）；`uos1070/aarch64` 被上游 DoD 下载阻塞，未出包。本节只写已在 OBS 上实测过的机制与当前状态，未验证的内容单独标注。
+
+### 11.1 OBS 如何取源，模型为什么必须从 `SOURCES/` 取
+
+OBS 的源有两种给法，本次交付用的是第二种：
+
+1. **服务端 `_service` 现场生成**：OBS 包上保存一份 `_service`（`git_deb_tar` 拉代码，`obs-service-download_url` + `obs-service-verify_file` 取并校验模型）。模型以 `_service:download_url:UVR_MDXNET_3_9662.onnx` 的形式出现在**展开后的源包**里。注意 `_service` 是 OBS 服务端的副本，改 git 仓库里的 `_service` 不会同步过去。
+2. **直接上传源码包**（本次交付，源 rev34 只有 4 个文件）：`cn.org.huansoft.ter-music_26.4.1.0-1.dsc`、`.orig.tar.xz`、`.debian.tar.xz`，外加把 `UVR_MDXNET_3_9662.onnx` 作为**普通文件**上传到同一个 OBS 包。源包里没有 `_service`。
+
+两种方式下模型的落点相同：
+
+- 提交/展开后，OBS 把源目录的**全部文件**复制进构建根的 `/usr/src/packages/SOURCES/`（obs-build `build:877`、`build:1905-1909`），并去掉 `_service:<service>:` 前缀（所以 `_service` 方式落盘也是裸名 `UVR_MDXNET_3_9662.onnx`）；
+- `dpkg-source -x` 只把 `.dsc` 里的 `.orig.tar.xz` / `.debian.tar.xz` 解到 `/usr/src/packages/BUILD/`（即 `debian/rules` 的 `$(CURDIR)`）；**`.dsc` 的 `Files:` 不列模型，模型不会进 `BUILD/`**；
+- 因此 `debian/rules` 的模型候选必须包含 `$(CURDIR)/../SOURCES/$(TER_MUSIC_MODEL_FILE)`。仓库现版依次查找：显式 `TER_MUSIC_BUNDLED_MODEL` → `.tm-bundled-model/` → `$(CURDIR)/` → `$(CURDIR)/../SOURCES/` → `$(CURDIR)/../SOURCES/_service:download_url:` → `$(CURDIR)/../`；`override_dh_auto_configure` 找不到时 `test -f` 失败并提示查找规则与 `TER_MUSIC_BUNDLED_MODEL`，不会静默产出坏包。
+
+实测证据（Deepin_23/x86_64 构建日志）：
+
+- `-DTER_MUSIC_BUNDLED_MODEL=/usr/src/packages/BUILD/../SOURCES/UVR_MDXNET_3_9662.onnx`
+- `-- Bundled karaoke model: … sha256=e02220e80d8253f4c2209f8924298b2b686bbdf2868b788ff5500fb9bd94aadc`
+
+**不要改成构建期下载**：Debian Policy §4.9 禁止 required targets 联网，OBS 的构建 chroot 只有 `file:///.build.binaries`，无外网；`build/.tm-bundled-model` 之类的构建期缓存/下载方案在 OBS 上必然失败。
+
+### 11.2 依赖：ncurses、FFmpeg、ONNX Runtime
+
+#### ncurses：`libncursesw5-dev | libncurses-dev`
+
+uos1070 的仓库里 `libncurses-dev` 与 `libncursesw5-dev` 同时存在且相互提供/同版本，备选写法可能让依赖求解器报：
+
+```
+have choice for libncursesw5-dev | libncurses-dev: libncurses-dev libncursesw5-dev
+```
+
+处理方式：
+
+- **仓库保留备选写法**（Debian 10 官方镜像只装 `libncurses-dev` 时也能解析；本地 `build-deb.sh` 实测可构建）；
+- **OBS 侧**：项目 prjconf 加 `Prefer: libncurses-dev`。本次实测项目 prjconf 同时保留 `Prefer: make`，用于消除 `dpkg-dev` 传递引入的 `make`/`make-guile` 歧义。
+
+#### FFmpeg：OBS 用发行版动态，发布链用镜像内静态（构建 profile 切换）
+
+`debian/control` 的六个 FFmpeg 开发包带构建 profile 守卫：
+
+```
+libavcodec-dev <!pkg.cn.org.huansoft.ter-music.static-ffmpeg>,
+libavfilter-dev <!pkg.cn.org.huansoft.ter-music.static-ffmpeg>,
+…（avformat/avutil/swresample/swscale 同理）
+```
+
+`debian/rules` 据此决定 `-DSTATIC_LINKING`：
+
+```make
+TM_STATIC_FFMPEG := $(if $(filter pkg.cn.org.huansoft.ter-music.static-ffmpeg,$(DEB_BUILD_PROFILES)),ON,OFF)
+```
+
+- **OBS（不带该 profile，本次交付实测）**：OBS 按 `Build-Depends` 用 dpkg/apt 自动安装发行版 `libav*-dev`（Deepin_25/23 为 FFmpeg 7:6.1.5、uos1070 为 4.4.2），`-DSTATIC_LINKING=OFF`，产物的 `NEEDED` 是系统 `libav*`，运行时由目标系统提供。**不要在 OBS 上自建 `ffmpeg-static`**：自建包不能随仓库发布，还会引入 DoD/依赖解析等额外基础设施问题（2026-12-04 实测走过这段弯路）。
+- **官方发布链（`scripts/build/build-deb.sh`，Dockerfile.debian10 镜像）**：脚本导出 `DEB_BUILD_PROFILES=…pkg.cn.org.huansoft.ter-music.static-ffmpeg`，上述守卫失效 → CMake 用镜像内 `/usr/local` 的 FFmpeg 8.1.2 静态库，`-DSTATIC_LINKING=ON`；rules 在 profile 下把 `/usr/local/lib/pkgconfig`、ORT 的 `.pc` 前置到 `PKG_CONFIG_PATH`。2026-12-05 在宿主 docker 实测 `build-deb.sh` exit 0，产物无 `libav*` 的 `NEEDED`。
+
+两种模式共用同一份 `debian/control` 与 `debian/rules`，靠 `DEB_BUILD_PROFILES` 切换，**不再混写 `ffmpeg-static` 依赖**。
+
+#### ONNX Runtime：本地静态、OBS 动态回退、deb 自带运行库
+
+发行版不提供可静态链接的 ORT：Deepin_25 的 `libonnxruntime-dev` 只有头文件/`.pc` 与运行时 `libonnxruntime1.21`，没有 `libonnxruntime.a`；uos1070 连运行库都没有。因此：
+
+- **本地发布链**：镜像内 `/usr/local/lib/onnxruntime-static/libonnxruntime.a` 存在，CMake 默认 `TER_MUSIC_ONNXRUNTIME_STATIC=AUTO` 自动静态链接（`debian/rules` **不再**传 `OFF`），二进制自包含；
+- **OBS**：没有静态库，AUTO 退回运行期 `dlopen`（`karaoke_model.c` 候选链 `.so.1.21` → `.so.1` → `.so`）；deb 按架构自带动态运行库；
+- payload 放在 `debian/onnxruntime/<DEB_HOST_ARCH>/`（本次只有 `arm64`；amd64 走静态，loong64 暂无）；
+- `override_dh_auto_install` 把它装到 `/usr/lib/<DEB_HOST_MULTIARCH>/`，补齐 dlopen 候补链软链；缺 payload 的架构打印一行说明后跳过——**deb 照常构建安装，只是卡拉OK消音不可用，不影响播放**；
+- payload 的来源、版本与 SHA-256 见 `debian/onnxruntime/README.md` 与交付清单。
+
+三个已经踩过、会直接导致源包构建失败的坑（写在这里省下一次排查）：
+
+1. **目录名必须是 `DEB_HOST_ARCH`**：aarch64 的 `DEB_HOST_ARCH` 是 `arm64`；写成 `aarch64` 时 `override_dh_auto_install` 找不到 payload，日志只有一句“无自带 ONNX Runtime 运行库，跳过”，包能成功但功能缺失（OBS 实测）。
+2. **源树里只能放实体文件，不能放软链**：OBS 在 `dh_auto_configure` 前后会跑 `dpkg-source -b`，软链会被判成 `unwanted binary file: debian/onnxruntime/...` 直接失败。软链必须由 `override_dh_auto_install` 在安装阶段创建。
+3. **名为 `*.so` 的实体会被 dpkg-source 默认 tar-ignore 静默丢弃**（即使写进 `debian/source/include-binaries` 也不进 `debian.tar.xz`）。实体必须改名 `libonnxruntime.so.1.21` 并列入 `debian/source/include-binaries`；安装时再按架构建 `.so`/`.so.1` 软链。
+
+### 11.3 权限边界（2026-12-04/05 实测）
+
+| 操作 | 需要什么权限 | 实测结果 |
+| --- | --- | --- |
+| 改 `ter-music` 包内文件、上传 dsc/orig/debian.tar.xz/模型、`?cmd=runservice` | 该包的 maintainer | ✅ yxzl666xx 是 `ter-music` 包 maintainer |
+| 触发单包构建 `POST /build/<prj>/<repo>/<arch>/<pkg>?cmd=rebuild` | 项目 maintainer | ❌ 非项目 maintainer：403 `execute_cmd_no_permission`（“Upload of binaries is only permitted for administrators”） |
+| 在项目下**新建包**（如 `ffmpeg-static`） | 项目 maintainer | ❌ 实测 `PUT /source/home:Admin:app/<newpkg>/_meta` → 403 `update_project_not_authorized` |
+| 改项目 meta：repo path、架构开关、prjconf（`Prefer:`/`Preinstall:`） | 项目 maintainer | ❌ 需 Admin 账号 |
+| 删除包内 `_service`、改 OBS 侧 `_service` | 该包的 maintainer | ✅ 有包内写权限即可 |
+
+结论：**新建依赖包、改仓库 path/架构、改 prjconf 必须由项目管理员（Admin）执行**；包级 maintainer 只能改已有包的内容并靠源包提交触发构建。
+
+### 11.4 上传、触发与结果判定
+
+直接上传（等价于 `osc` 的提交，纯 HTTP）：
+
+```bash
+P=home:Admin:app; K=ter-music
+for f in *.dsc *.orig.tar.* *.debian.tar.* UVR_MDXNET_3_9662.onnx; do
+  curl -fsS --netrc-file ~/.netrc -T "$f" "https://obs22.odata.cc/source/$P/$K/$f"
+done
+curl -fsS --netrc-file ~/.netrc -X POST "https://obs22.odata.cc/source/$P/$K?cmd=commit"
+```
+
+判定构建结果时注意：
+
+- `_result` 的**外层** `code="published"` 可能只是历史产物，必须看 `<status package="…" code="…">` 内层与日志时间；
+- 大日志不要整份拉：HTTP Range 不被支持，用 `?start=<字节偏移>&end=<结束偏移>` 切片（`start` 超出文件大小时返回 400 `start out of range`）；
+- 构建 `scheduled` 长期不动通常是 worker 排队（某架构只有一台 worker），`blocked` 是依赖未解析，`downloading N dod packages` 是 DoD 拉包停滞。
+
+### 11.5 验证清单（装包前后都能查）
+
+```bash
+dpkg-deb -I pkg.deb            # Architecture / Version / Depends 合理，无 onnxruntime-static
+dpkg-deb -c pkg.deb | grep -E 'libonnxruntime|\.onnx|bin/ter-music'
+# 模型：29,704,436 B，sha256 e02220e80d8253f4c2209f8924298b2b686bbdf2868b788ff5500fb9bd94aadc
+readelf -d …/bin/ter-music | grep NEEDED   # OBS 包：系统 libav*、无 libonnxruntime；发布链包：无 libav*、无 libonnxruntime
+./ter-music --version                       # ter-music v26.4.1.0
+```
+
+已交付的三份 deb（aarch64/loong64）的 sha256、模型哈希与断言见交付目录的 `debs-2026-12-05/MANIFEST.md`（不在仓库内）。
+
+### 11.6 对本地构建链的影响
+
+- `debian/control`、`debian/rules` 的改动由构建 profile 切换，**官方发布链的产物形态不变**：`scripts/build/build-deb.sh` 仍 `tm_ensure_model` → 导出 `TER_MUSIC_BUNDLED_MODEL` → staging `.tm-bundled-model/`；脚本新增一行导出 `DEB_BUILD_PROFILES=…pkg.cn.org.huansoft.ter-music.static-ffmpeg`，让 `debian/control` 的 FFmpeg 守卫失效、CMake 用镜像内 `/usr/local` 静态库。
+- 2026-12-05 在宿主 docker 用现有 `ter-music-debian10` 镜像重跑 `build-deb.sh`（`-v 26.4.1.0` 与 `--with-source` 两轮）均 exit 0：产物 `cn.org.huansoft.ter-music_26.4.1.0-1_amd64.deb` 34,644,224 B，`NEEDED` 无 `libav*`/`libonnxruntime`，`-DTER_MUSIC_ONNXRUNTIME_STATIC=1`，模型 SHA-256 正确，`--version` 输出 `ter-music v26.4.1.0`。
+- OBS 侧不带 profile，`libav*-dev` 由 OBS 的 dpkg/apt 自动安装；仓库不用再出现 `ffmpeg-static` 之类自建依赖。
+### 11.7 排错
+
+| 现象 | 处理 |
+| --- | --- |
+| `内置模型文件不存在` / `找不到内置模型` | 确认模型在 OBS 源目录顶层（直接上传）或 `_service` 展开成功；`override_dh_auto_configure` 的 `test -f` 会打印查找规则与 `TER_MUSIC_BUNDLED_MODEL`。不要改成构建期下载。 |
+| `have choice`（ncurses 依赖歧义） | 仓库侧改单名 `libncurses-dev`；或项目 prjconf `Prefer: libncurses-dev`。 |
+| `have choice for make needed by dpkg-dev: make make-guile` | 项目 prjconf `Prefer: make`（uos1070/Deepin 都适用）。 |
+| `unwanted binary file: debian/onnxruntime/...` | 源树里别放软链；实体改名 `.so.1.21` 并列进 `debian/source/include-binaries`。 |
+| 包构建成功但卡拉OK不可用（日志“无自带 ONNX Runtime 运行库，跳过”） | payload 目录名不是 `DEB_HOST_ARCH`（aarch64→`arm64`）；或该架构（loong64）尚无 payload。 |
+| `STATIC_LINKING=ON 但找不到静态库 libav*.a` | 只应出现在本地静态链：确认镜像内 `/usr/local/lib/libav*.a` 存在、`build-deb.sh` 已导出 `pkg.cn.org.huansoft.ter-music.static-ffmpeg` profile（rules 才会把 `/usr/local/lib/pkgconfig` 前置到 `PKG_CONFIG_PATH`）。OBS 侧不应出现：没有该 profile 时用发行版 `libav*-dev` 动态链接。 |
+| loong64 构建 4 秒失败：`chroot: failed to run command 'dpkg'` | 该 worker 的 init 缓存损坏（初始化日志里没有 `preinstalling`），需管理员清 build root；不是包内问题。 |
+| `blocked — downloading N dod packages`（uos1070） | 上游 `pools.uniontech.com` 不可达（公共 DNS NXDOMAIN，DoD 自 2026-04-21 未成功拉包），需管理员补可达镜像或换源。 |
+| 上传后仍用旧的 `_service:git_deb_tar:…dsc` | OBS 包里还留着 `_service`；删除它并确认源目录只剩 dsc/tarball/模型。 |
+
+完整报错：`have choice for libncursesw5-dev | libncurses-dev: libncurses-dev libncursesw5-dev`。
+
+### 11.8 未决问题
+
+1. `uos1070/aarch64` 仍被 DoD 下载阻塞（`pools.uniontech.com` 公共 DNS NXDOMAIN，DoD 缓存自 2026-04-21 起未再更新），需实例管理员或上游修复。
+2. `loong64` 只有一台 worker（`localhost.localdomain:loong64`），与其他项目排队共享；长时间 `scheduled` 不等于失败。
+3. 交付源包（rev34）与仓库 `debian/` 现已对齐：`control` 逐字节相同；`rules` 仅多一段 `TM_STATIC_FFMPEG=ON` 时才生效的 `PKG_CONFIG_PATH` 导出（OBS 不带该 profile，不触发）；payload 同为 `debian/onnxruntime/arm64/libonnxruntime.so.1.21`。本地静态链由 `build-deb.sh` 的 profile 导出恢复。

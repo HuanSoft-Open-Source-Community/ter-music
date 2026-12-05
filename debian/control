@@ -5,6 +5,10 @@ Maintainer: 浣软科技（HuanSoft） <yxzl666xx@outlook.com>
 Build-Depends:
  cmake,
  debhelper-compat (= 13),
+ libavcodec-dev <!pkg.cn.org.huansoft.ter-music.static-ffmpeg>,
+ libavfilter-dev <!pkg.cn.org.huansoft.ter-music.static-ffmpeg>,
+ libavformat-dev <!pkg.cn.org.huansoft.ter-music.static-ffmpeg>,
+ libavutil-dev <!pkg.cn.org.huansoft.ter-music.static-ffmpeg>,
  libdbus-1-dev,
  libncursesw5-dev | libncurses-dev,
  libpng-dev,
@@ -12,6 +16,8 @@ Build-Depends:
  libxml2-dev,
  libcurl4-openssl-dev,
  libsqlite3-dev,
+ libswresample-dev <!pkg.cn.org.huansoft.ter-music.static-ffmpeg>,
+ libswscale-dev <!pkg.cn.org.huansoft.ter-music.static-ffmpeg>,
  zlib1g-dev,
  pkg-config
 Standards-Version: 4.7.0
